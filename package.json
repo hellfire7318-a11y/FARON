@@ -1,0 +1,80 @@
+{
+  "name": "faron-browser",
+  "version": "1.0.0",
+  "description": "FARON Browser",
+  "main": "main/index.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "server": "node server.js",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win nsis",
+    "test": "node --test",
+    "secure:build": "node scripts/build-secure.mjs",
+    "secure:pack": "npm run secure:build && electron-builder --projectDir build/secure --dir && node scripts/post-pack.mjs",
+    "secure:dist": "npm run secure:build && electron-builder --projectDir build/secure --win nsis && node scripts/post-pack.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "express-session": "^1.18.1",
+    "google-auth-library": "^9.15.1",
+    "passport": "^0.7.0",
+    "passport-discord": "^0.1.4",
+    "yauzl": "^3.4.0",
+    "bytenode": "^2.1.0"
+  },
+  "devDependencies": {
+    "bytenode": "^2.1.0",
+    "electron": "^31.7.7",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "javascript-obfuscator": "^5.10.1"
+  },
+  "build": {
+    "appId": "com.faron.browser",
+    "directories": {
+      "output": "dist"
+    },
+    "asar": true,
+    "files": [
+      "main/**/*",
+      "preload/**/*",
+      "renderer/**/*",
+      "server.js",
+      "storage.js",
+      "package.json",
+      "!**/*.test.js",
+      "!**/.env",
+      "!**/.env.*",
+      "!**/data/**",
+      "build/icon.png"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": true
+    },
+    "extraResources": [
+      {
+        "from": ".env",
+        "to": "faron.env.example"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
