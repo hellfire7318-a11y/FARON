@@ -44,6 +44,7 @@
       "main/**/*",
       "preload/**/*",
       "renderer/**/*",
+      "storage.js",
       "package.json",
       "!**/*.test.js",
       "!**/.env",

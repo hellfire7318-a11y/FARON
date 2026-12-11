@@ -1874,7 +1874,12 @@
       premBox.className = `profile-tier-box${u.tier === 'premium' ? ' active-tier' : ''
 }`;
       const premTitle = document.createElement('h4');
-      premTitle.textContent = u.tier === 'premium' ? 'PREMIUM · АКТИВЕН' : 'FARON PREMIUM';
+      const untilLabel = u.premiumUntil
+        ? `до ${new Date(u.premiumUntil).toLocaleDateString('ru-RU')}`
+        : '';
+      premTitle.textContent = u.tier === 'premium'
+        ? (untilLabel ? `PREMIUM · АКТИВЕН (${untilLabel})` : 'PREMIUM · АКТИВЕН')
+        : 'FARON PREMIUM';
       const premList = document.createElement('ul');
       for (const item of [
         `Увеличенный лимит ИИ (${u.tier === 'premium' ? `${u.aiLimit
@@ -1917,7 +1922,9 @@
               body: JSON.stringify({ code })
             });
             setUser(res.user);
-            toast('FARON Premium активирован по ключу!');
+            toast(res.user?.premiumUntil
+              ? `FARON Premium активирован до ${new Date(res.user.premiumUntil).toLocaleDateString('ru-RU')}!`
+              : 'FARON Premium активирован по ключу!');
             await refreshProfile();
           } catch (error) {
             toast(error.message, true);
@@ -1933,6 +1940,24 @@
         ownerBox.className = 'profile-key-box';
         const ownerTitle = document.createElement('h4');
         ownerTitle.textContent = 'ПАНЕЛЬ ВЛАДЕЛЬЦА · КЛЮЧИ И ОБНОВЛЕНИЯ';
+        const durationRow = document.createElement('div');
+        durationRow.className = 'profile-key-row';
+        const daysInput = document.createElement('input');
+        daysInput.type = 'number';
+        daysInput.min = '1';
+        daysInput.max = '3650';
+        daysInput.placeholder = 'Дней (напр. 25, пусто = навсегда)';
+        const dateInput = document.createElement('input');
+        dateInput.type = 'date';
+        dateInput.title = 'Или выберите дату окончания';
+        daysInput.addEventListener('input', () => {
+          if (daysInput.value) dateInput.value = '';
+        });
+        dateInput.addEventListener('input', () => {
+          if (dateInput.value) daysInput.value = '';
+        });
+        durationRow.append(daysInput, dateInput);
+
         const ownerActions = document.createElement('div');
         ownerActions.className = 'settings-actions';
         const genBtn = document.createElement('button');
@@ -1944,6 +1969,15 @@
         const keyList = document.createElement('div');
         keyList.className = 'key-list';
 
+        const formatKeyTerm = (item) => {
+          if (item.expiresAt) {
+            const expired = Date.parse(item.expiresAt) <= Date.now();
+            return `${expired ? 'истёк' : 'до'} ${new Date(item.expiresAt).toLocaleDateString('ru-RU')}`;
+          }
+          if (item.durationDays) return `${item.durationDays} дн.`;
+          return 'бессрочно';
+        };
+
         const loadKeys = async () => {
           try {
             const kData = await apiFetch('/api/premium/keys');
@@ -1954,7 +1988,10 @@
               const codeEl = document.createElement('code');
               codeEl.textContent = item.code;
               const statusEl = document.createElement('span');
-              statusEl.textContent = item.usedBy ? `Использован (${item.usedByName || item.usedBy})` : 'Активен';
+              const term = formatKeyTerm(item);
+              statusEl.textContent = item.usedBy
+                ? `Использован (${item.usedByName || item.usedBy}) · ${term}`
+                : `Активен · ${term}`;
               const copyBtn = document.createElement('button');
               copyBtn.textContent = 'Копировать';
               copyBtn.addEventListener('click', () => {
@@ -1966,7 +2003,34 @@
                 await apiFetch(`/api/premium/keys/${encodeURIComponent(item.code)}`, { method: 'DELETE' });
                 await loadKeys();
               });
-              row.append(codeEl, statusEl, copyBtn, delBtn);
+              const deltaInput = document.createElement('input');
+              deltaInput.type = 'number';
+              deltaInput.min = '-3650';
+              deltaInput.max = '3650';
+              deltaInput.placeholder = '±дн';
+              deltaInput.style.width = '68px';
+              deltaInput.title = 'Прибавить (напр. 10) или убавить (напр. -5) дней';
+              const adjustBtn = document.createElement('button');
+              adjustBtn.textContent = '±Срок';
+              adjustBtn.addEventListener('click', async () => {
+                const val = Number(deltaInput.value.trim());
+                if (!Number.isInteger(val) || val === 0) {
+                  toast('Введите целое число дней (например 10 или -5).', true);
+                  return;
+                }
+                try {
+                  const res = await apiFetch(`/api/premium/keys/${encodeURIComponent(item.code)}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ deltaDays: val })
+                  });
+                  if (res.user && currentUser && res.user.id === currentUser.id) setUser(res.user);
+                  toast(val > 0 ? `Прибавлено ${val} дн.` : `Убавлено ${Math.abs(val)} дн.`);
+                  await loadKeys();
+                } catch (error) {
+                  toast(error.message, true);
+                }
+              });
+              row.append(codeEl, statusEl, deltaInput, adjustBtn, copyBtn, delBtn);
               keyList.append(row);
             }
           } catch (error) {
@@ -1976,7 +2040,13 @@
 
         genBtn.addEventListener('click', async () => {
           try {
-            const res = await apiFetch('/api/premium/keys', { method: 'POST' });
+            const payload = {};
+            if (daysInput.value.trim()) payload.days = Number(daysInput.value.trim());
+            else if (dateInput.value.trim()) payload.expiresAt = dateInput.value.trim();
+            const res = await apiFetch('/api/premium/keys', {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
             if (res.key?.code) {
               navigator.clipboard.writeText(res.key.code).catch(() => {});
               toast(`Ключ создан и скопирован: ${res.key.code}`);
@@ -1988,7 +2058,7 @@
         });
 
         ownerActions.append(genBtn, updBtn);
-        ownerBox.append(ownerTitle, ownerActions, keyList);
+        ownerBox.append(ownerTitle, durationRow, ownerActions, keyList);
         content.append(ownerBox);
         loadKeys();
       }

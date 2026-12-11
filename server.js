@@ -117,6 +117,7 @@ const users = new Map((Array.isArray(storedData.users) ? storedData.users : [])
       Number.isFinite(Date.parse(user.mutedUntil)) ? user.mutedUntil : null,
     muteReason: typeof user.muteReason === 'string' ? user.muteReason.slice(0, 300) : '',
     premiumGrantedByAdmin: user.premiumGrantedByAdmin === true,
+    premiumUntil: typeof user.premiumUntil === 'string' && Number.isFinite(Date.parse(user.premiumUntil)) ? user.premiumUntil : null,
     premiumRole: user.premiumRole === true,
     supportRole: false,
     boosting: false,
@@ -271,6 +272,7 @@ function findOrCreateUser(profile, provider) {
     mutedUntil: null,
     muteReason: '',
     premiumGrantedByAdmin: false,
+    premiumUntil: null,
     premiumRole: false,
     supportRole: false,
     boosting: false,
@@ -388,7 +390,7 @@ app.use(cors({
     callback(null, !origin || allowedOrigins.has(origin));
   },
   credentials: false,
-  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 app.use(express.json({ limit: '1mb' }));
@@ -581,8 +583,15 @@ function isSupportAgent(user) {
   return Boolean(user && (user.supportRole || ['admin', 'moderator', 'helper'].includes(getRole(user))));
 }
 
+function hasKeyPremium(user) {
+  if (!user || !user.premiumGrantedByAdmin) return false;
+  if (!user.premiumUntil) return true;
+  const untilMs = Date.parse(user.premiumUntil);
+  return Number.isFinite(untilMs) && untilMs > Date.now();
+}
+
 function hasPremium(user) {
-  return Boolean(user.boosting || user.premiumRole || user.premiumGrantedByAdmin);
+  return Boolean(user.boosting || user.premiumRole || hasKeyPremium(user));
 }
 
 function getAiLimit(user) {
@@ -952,7 +961,8 @@ function publicUser(user) {
     tier: hasPremium(user) ? 'premium' : 'free',
     premiumSource: user.premiumRole ? 'discord-role'
       : user.boosting ? 'boost'
-        : user.premiumGrantedByAdmin ? 'admin' : null,
+        : hasKeyPremium(user) ? 'admin' : null,
+    premiumUntil: hasKeyPremium(user) ? user.premiumUntil : null,
     premiumRole: Boolean(user.premiumRole),
     discordPremiumSync: user.provider === 'discord' ? user.discordPremiumSync || null : null,
     supportRole: Boolean(user.supportRole),
@@ -1892,9 +1902,31 @@ app.get('/api/premium/keys', authUser, adminOnly, (_req, res) => {
 });
 
 app.post('/api/premium/keys', authUser, adminOnly, (req, res) => {
+  const rawDays = req.body?.days;
+  const rawExpiresAt = typeof req.body?.expiresAt === 'string' ? req.body.expiresAt.trim() : '';
+  let durationDays = null;
+  let expiresAt = null;
+  if (rawDays !== undefined && rawDays !== null && rawDays !== '') {
+    const parsedDays = Number(rawDays);
+    if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+      res.status(400).json({ error: 'Укажите срок в днях от 1 до 3650.' });
+      return;
+    }
+    durationDays = parsedDays;
+  } else if (rawExpiresAt) {
+    const isoTarget = /^\d{4}-\d{2}-\d{2}$/.test(rawExpiresAt) ? `${rawExpiresAt}T23:59:59.999Z` : rawExpiresAt;
+    const parsedMs = Date.parse(isoTarget);
+    if (!Number.isFinite(parsedMs) || parsedMs <= Date.now()) {
+      res.status(400).json({ error: 'Укажите корректную будущую дату окончания.' });
+      return;
+    }
+    expiresAt = new Date(parsedMs).toISOString();
+  }
   const code = generateSignedPremiumKey();
   const record = {
     code,
+    durationDays,
+    expiresAt,
     createdAt: new Date().toISOString(),
     createdBy: req.faronUser.username,
     usedBy: null,
@@ -1905,6 +1937,74 @@ app.post('/api/premium/keys', authUser, adminOnly, (req, res) => {
   if (premiumKeys.length > 500) premiumKeys.splice(0, premiumKeys.length - 500);
   persistStore();
   res.status(201).json({ key: record });
+});
+
+app.patch('/api/premium/keys/:code', authUser, adminOnly, (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const record = premiumKeys.find((k) => k.code === code);
+  if (!record) {
+    res.status(404).json({ error: 'Ключ не найден.' });
+    return;
+  }
+  const rawDelta = req.body?.deltaDays;
+  const rawExpiresAt = typeof req.body?.expiresAt === 'string' ? req.body.expiresAt.trim() : '';
+  const hasDelta = rawDelta !== undefined && rawDelta !== null && rawDelta !== '';
+  const deltaDays = hasDelta ? Number(rawDelta) : 0;
+  if (hasDelta && (!Number.isInteger(deltaDays) || deltaDays === 0 || deltaDays < -3650 || deltaDays > 3650)) {
+    res.status(400).json({ error: 'Укажите изменение в днях (целое число от -3650 до 3650, не 0).' });
+    return;
+  }
+  let explicitExpiresAt = null;
+  if (rawExpiresAt) {
+    const isoTarget = /^\d{4}-\d{2}-\d{2}$/.test(rawExpiresAt) ? `${rawExpiresAt}T23:59:59.999Z` : rawExpiresAt;
+    const parsedMs = Date.parse(isoTarget);
+    if (!Number.isFinite(parsedMs)) {
+      res.status(400).json({ error: 'Некорректная дата окончания.' });
+      return;
+    }
+    explicitExpiresAt = new Date(parsedMs).toISOString();
+  }
+  if (!hasDelta && !explicitExpiresAt) {
+    res.status(400).json({ error: 'Укажите deltaDays или expiresAt.' });
+    return;
+  }
+
+  let updatedUser = null;
+  if (record.usedBy) {
+    const targetUser = users.get(String(record.usedBy));
+    if (!targetUser) {
+      res.status(404).json({ error: 'Пользователь, активировавший ключ, не найден.' });
+      return;
+    }
+    if (explicitExpiresAt) {
+      targetUser.premiumUntil = explicitExpiresAt;
+      targetUser.premiumGrantedByAdmin = Date.parse(explicitExpiresAt) > Date.now();
+    } else {
+      const currentUntilMs = targetUser.premiumUntil ? Date.parse(targetUser.premiumUntil) : NaN;
+      const baseMs = Number.isFinite(currentUntilMs) ? currentUntilMs : Date.now();
+      const nextMs = baseMs + deltaDays * 24 * 60 * 60 * 1000;
+      targetUser.premiumUntil = new Date(nextMs).toISOString();
+      targetUser.premiumGrantedByAdmin = nextMs > Date.now();
+    }
+    record.expiresAt = targetUser.premiumUntil;
+    updatedUser = publicUser(targetUser);
+  } else if (explicitExpiresAt) {
+    record.expiresAt = explicitExpiresAt;
+    record.durationDays = null;
+  } else if (record.expiresAt) {
+    const baseMs = Date.parse(record.expiresAt);
+    record.expiresAt = new Date((Number.isFinite(baseMs) ? baseMs : Date.now()) + deltaDays * 24 * 60 * 60 * 1000).toISOString();
+  } else {
+    const nextDays = (Number.isInteger(record.durationDays) ? record.durationDays : 0) + deltaDays;
+    if (nextDays < 1) {
+      res.status(400).json({ error: 'Срок неактивированного ключа не может быть меньше 1 дня.' });
+      return;
+    }
+    record.durationDays = nextDays;
+  }
+
+  persistStore();
+  res.json({ key: record, user: updatedUser });
 });
 
 app.delete('/api/premium/keys/:code', authUser, adminOnly, (req, res) => {
@@ -1925,14 +2025,23 @@ app.post('/api/premium/redeem', authUser, (req, res) => {
     res.status(400).json({ error: 'Введите ключ активации.' });
     return;
   }
-  if (hasPremium(req.faronUser)) {
-    res.status(400).json({ error: 'У вас уже активен FARON Premium.' });
+  const isPermanentPremium = Boolean(
+    req.faronUser.boosting ||
+    req.faronUser.premiumRole ||
+    (req.faronUser.premiumGrantedByAdmin && !req.faronUser.premiumUntil)
+  );
+  if (isPermanentPremium) {
+    res.status(400).json({ error: 'У вас уже активен бессрочный FARON Premium.' });
     return;
   }
   const storedKey = premiumKeys.find((k) => k.code === code);
   if (storedKey) {
     if (storedKey.usedBy) {
       res.status(400).json({ error: 'Этот ключ уже использован.' });
+      return;
+    }
+    if (storedKey.expiresAt && Date.parse(storedKey.expiresAt) <= Date.now()) {
+      res.status(400).json({ error: 'Срок действия этого ключа уже истёк.' });
       return;
     }
     storedKey.usedBy = req.faronUser.id;
@@ -1944,6 +2053,15 @@ app.post('/api/premium/redeem', authUser, (req, res) => {
   }
   redeemedKeys.add(code);
   req.faronUser.premiumGrantedByAdmin = true;
+  if (storedKey?.expiresAt) {
+    req.faronUser.premiumUntil = storedKey.expiresAt;
+  } else if (Number.isInteger(storedKey?.durationDays) && storedKey.durationDays > 0) {
+    const currentUntilMs = req.faronUser.premiumUntil ? Date.parse(req.faronUser.premiumUntil) : 0;
+    const baseMs = Number.isFinite(currentUntilMs) && currentUntilMs > Date.now() ? currentUntilMs : Date.now();
+    req.faronUser.premiumUntil = new Date(baseMs + storedKey.durationDays * 24 * 60 * 60 * 1000).toISOString();
+  } else {
+    req.faronUser.premiumUntil = null;
+  }
   persistStore();
   res.json({ user: publicUser(req.faronUser) });
 });
