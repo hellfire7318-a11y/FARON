@@ -195,8 +195,8 @@
   }
 
   function selectedStartupMode() {
-    const mode = localStorage.getItem('faronStartupMode') || 'blank';
-    return ['blank', 'restore', 'sites'].includes(mode) ? mode : 'blank';
+    const mode = localStorage.getItem('faronStartupMode') || 'restore';
+    return ['blank', 'restore', 'sites'].includes(mode) ? mode : 'restore';
   }
 
   function readStartupSites() {
@@ -2329,7 +2329,15 @@
     });
     updateStartupSettings();
     window.addEventListener('beforeunload', saveLastSession);
-    electron.tabs.onCreated(applyTabUpdate);
+    electron.tabs.onCreated((tab) => {
+      applyTabUpdate(tab);
+      if (tab && tab.url && tab.url !== 'about:blank') {
+        hudTabs.delete(tab.id);
+        activeSessionId = tab.id;
+        setHud(false);
+        scheduleRenderSessions();
+      }
+    });
     electron.tabs.onUpdated(applyTabUpdate);
     electron.tabs.onClosed(({ id }) => {
       sessions.delete(id);

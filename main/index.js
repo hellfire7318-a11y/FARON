@@ -27,6 +27,42 @@ app.commandLine.appendSwitch('force-fieldtrials', 'NetworkService/Enabled');
 
 const REMOTE_API_URL = (process.env.FARON_API_URL || 'https://faron-fowy.onrender.com').trim().replace(/\/+$/, '');
 const API_BASE = REMOTE_API_URL || 'http://127.0.0.1:3000';
+function extractExternalUrlFromArgv(argv) {
+  if (!Array.isArray(argv)) return null;
+  for (const arg of argv.slice(1)) {
+    if (typeof arg !== 'string') continue;
+    const trimmed = arg.trim();
+    if (!/^https?:\/\//i.test(trimmed)) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (['http:', 'https:'].includes(parsed.protocol)) return parsed.href;
+    } catch {}
+  }
+  return null;
+}
+
+let pendingExternalUrl = extractExternalUrlFromArgv(process.argv);
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    const incomingUrl = extractExternalUrlFromArgv(argv);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+    if (incomingUrl) {
+      if (tabManager && tabManager.authenticated) {
+        tabManager.setHudActive(false);
+        tabManager.createTab(incomingUrl);
+      } else {
+        pendingExternalUrl = incomingUrl;
+      }
+    }
+  });
+}
+
 let mainWindow;
 let tabManager;
 let apiServer;
@@ -763,6 +799,14 @@ function registerWindowHandlers() {
     if (!isTrustedUi(event)) throw new Error('Untrusted renderer IPC request.');
     if (token === 'guest') {
       tabManager?.setAuthenticated(true);
+      if (pendingExternalUrl && tabManager) {
+        const nextUrl = pendingExternalUrl;
+        pendingExternalUrl = null;
+        setImmediate(() => {
+          tabManager.setHudActive(false);
+          tabManager.createTab(nextUrl);
+        });
+      }
       return true;
     }
     if (token === null) {
@@ -783,6 +827,14 @@ function registerWindowHandlers() {
       throw new Error('Для доступа к браузеру войдите через Discord или Google.');
     }
     tabManager?.setAuthenticated(true);
+    if (pendingExternalUrl && tabManager) {
+      const nextUrl = pendingExternalUrl;
+      pendingExternalUrl = null;
+      setImmediate(() => {
+        tabManager.setHudActive(false);
+        tabManager.createTab(nextUrl);
+      });
+    }
     return true;
   });
   ipcMain.handle('auth-token-clear', (event) => {

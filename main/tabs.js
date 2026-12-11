@@ -11,10 +11,8 @@ class TabManager {
     this.activeTabId = null;
     this.hudActive = false;
     this.authenticated = false;
-    // FIX(sidebar): состояние боковой панели. Renderer скрывает панель через CSS,
-    // но вкладка — нативный WebContentsView, и без этого флага main не знал о скрытии:
-    // страница оставалась на x=280, а слева оставалась «мёртвая» зона.
     this.sidebarCollapsed = false;
+    this.htmlFullScreenTabId = null;
 
     const isTrustedUi = (event) => Boolean(
       !this.mainWindow.isDestroyed() &&
@@ -75,8 +73,6 @@ class TabManager {
       requireTrustedUi(event);
       return this.setVisible(visible);
     });
-    // FIX(sidebar): renderer сообщает о скрытии/показе боковой панели (кнопка ☰).
-    // Пересчитываем границы вкладки, чтобы страница заняла освободившееся место.
     ipcMain.handle('tabs-sidebar-collapsed', (event, collapsed) => {
       requireTrustedUi(event);
       this.sidebarCollapsed = Boolean(collapsed);
@@ -99,6 +95,12 @@ class TabManager {
     this.authenticated = Boolean(authenticated);
     for (const tab of this.tabs.values()) {
       if (!this.authenticated) {
+        if (this.htmlFullScreenTabId === tab.id) {
+          this.htmlFullScreenTabId = null;
+          if (!this.mainWindow.isDestroyed() && this.mainWindow.isFullScreen()) {
+            this.mainWindow.setFullScreen(false);
+          }
+        }
         this.detach(tab);
         if (!tab.view.webContents.isDestroyed()) {
           tab.view.webContents.stop();
@@ -222,11 +224,32 @@ class TabManager {
       tab.url = nextUrl;
       this.emit('tab-updated', this.getTabInfo(tab));
     });
+    view.webContents.on('enter-html-full-screen', () => {
+      this.htmlFullScreenTabId = id;
+      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+        this.mainWindow.setFullScreen(true);
+      }
+      this.resizeActiveTab();
+      setImmediate(() => this.resizeActiveTab());
+    });
+    view.webContents.on('leave-html-full-screen', () => {
+      if (this.htmlFullScreenTabId === id) {
+        this.htmlFullScreenTabId = null;
+      }
+      if (this.mainWindow && !this.mainWindow.isDestroyed() && this.mainWindow.isFullScreen()) {
+        this.mainWindow.setFullScreen(false);
+      }
+      this.resizeActiveTab();
+      setImmediate(() => this.resizeActiveTab());
+    });
     view.webContents.on('render-process-gone', (_event, details) => {
       tab.loading = false;
       this.emit('tab-updated', { ...this.getTabInfo(tab), error: details.reason });
     });
 
+    if (url && url !== 'about:blank') {
+      this.hudActive = false;
+    }
     this.setActiveTab(id);
     this.emit('tab-created', this.getTabInfo(tab));
     if (url && url !== 'about:blank') this.navigate(id, url);
@@ -236,6 +259,12 @@ class TabManager {
   setActiveTab(id) {
     const tab = this.getTab(id);
     if (!tab) return false;
+    if (this.htmlFullScreenTabId && this.htmlFullScreenTabId !== id) {
+      this.htmlFullScreenTabId = null;
+      if (this.mainWindow && !this.mainWindow.isDestroyed() && this.mainWindow.isFullScreen()) {
+        this.mainWindow.setFullScreen(false);
+      }
+    }
     const previous = this.getTab(this.activeTabId);
     if (previous && previous.id !== id) this.detach(previous);
     this.activeTabId = id;
@@ -278,8 +307,15 @@ class TabManager {
     const tab = this.getTab(this.activeTabId);
     if (!tab || !this.mainWindow || this.mainWindow.isDestroyed()) return;
     const { width, height } = this.mainWindow.getContentBounds();
-    // FIX(sidebar): если панель скрыта — вкладка начинается с x=0 (занимает её место),
-    // иначе отступаем на ширину панели VIEW_LEFT. VIEW_TOP не меняем: тулбар всегда виден.
+    if (this.htmlFullScreenTabId === tab.id) {
+      tab.view.setBounds({
+        x: 0,
+        y: 0,
+        width: Math.max(0, width),
+        height: Math.max(0, height)
+      });
+      return;
+    }
     const left = this.sidebarCollapsed ? 0 : VIEW_LEFT;
     tab.view.setBounds({
       x: left,
@@ -292,6 +328,12 @@ class TabManager {
   closeTab(id) {
     const tab = this.getTab(id);
     if (!tab) return false;
+    if (this.htmlFullScreenTabId === id) {
+      this.htmlFullScreenTabId = null;
+      if (this.mainWindow && !this.mainWindow.isDestroyed() && this.mainWindow.isFullScreen()) {
+        this.mainWindow.setFullScreen(false);
+      }
+    }
     const wasActive = this.activeTabId === id;
     this.tabs.delete(id);
     this.detach(tab);
