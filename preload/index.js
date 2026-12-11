@@ -11,6 +11,10 @@ const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 
 contextBridge.exposeInMainWorld('electron', {
   apiBase: ipcRenderer.sendSync('app-api-base-sync'),
+  search: {
+    web: (query) => invoke('local-search-web', query),
+    images: (query, type, size) => invoke('local-search-images', { q: query, type, size })
+  },
   auth: {
     getToken: () => invoke('auth-token-get'),
     saveToken: (token) => invoke('auth-token-set', token),

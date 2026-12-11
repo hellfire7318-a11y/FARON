@@ -50,7 +50,7 @@
   };
   const searchEngines = new Set(['farsearch']);
   const resultCounts = new Set(['8', '12', '20']);
-  const imageResultCounts = new Set(['12', '24', '48', '72', '100']);
+  const imageResultCounts = new Set(['12', '24', '48', '72', '100', 'all']);
   let activeSessionId = null;
   let currentUser = null;
   let authToken = null;
@@ -228,9 +228,14 @@
     return resultCounts.has(saved) ? Number(saved) : 12;
   }
 
+  function selectedImageResultCountKey() {
+    const saved = localStorage.getItem('faronImageResultCount');
+    return imageResultCounts.has(saved) ? saved : 'all';
+  }
+
   function selectedImageResultCount() {
-    const saved = localStorage.getItem('faronImageResultCount') || '100';
-    return imageResultCounts.has(saved) ? Number(saved) : 100;
+    const key = selectedImageResultCountKey();
+    return key === 'all' ? Infinity : Number(key);
   }
 
   function saveImageResultCount(value) {
@@ -363,7 +368,7 @@
       : 'Premium выдаётся автоматически за роль Discord на сервере FARON. После настройки Discord-бота перезапустите приложение и войдите заново.';
     byId('search-engine-select').value = selectedSearchEngine();
     byId('premium-result-count').value = String(selectedResultCount());
-    byId('image-result-count').value = String(selectedImageResultCount());
+    byId('image-result-count').value = selectedImageResultCountKey();
     byId('home-background-select').value =
       Object.hasOwn(homeBackgrounds, localStorage.getItem('faronHomeBackground'))
         ? localStorage.getItem('faronHomeBackground') : 'matrix';
@@ -1324,7 +1329,8 @@
       none: 'источники не вернули результаты'
     };
     const providers = provider.split(',').map((source) => providerLabels[source] || source).join(' · ');
-    const visibleResults = results.slice(0, selectedImageResultCount());
+    const limit = selectedImageResultCount();
+    const visibleResults = Number.isFinite(limit) ? results.slice(0, limit) : results;
     meta.textContent = `${visibleResults.length
 }${results.length > visibleResults.length ? ` из ${results.length
 }` : ''
@@ -1374,11 +1380,10 @@
     for (const count of imageResultCounts) {
       const option = document.createElement('option');
       option.value = count;
-      option.textContent = `${count
-} картинок`;
+      option.textContent = count === 'all' ? 'Все найденные (∞)' : `${count} картинок`;
       countSelect.append(option);
     }
-    countSelect.value = String(selectedImageResultCount());
+    countSelect.value = selectedImageResultCountKey();
     countSelect.addEventListener('change', (event) => saveImageResultCount(event.currentTarget.value));
     countControl.append(countSelect);
 
@@ -1511,10 +1516,21 @@
     byId('hud-root').append(loading);
     setHud(true);
     try {
-      const data = await apiFetch(`/api/images?q=${encodeURIComponent(query)
+      let data = null;
+      if (electron.search?.images) {
+        try {
+          const localData = await electron.search.images(query, imageFilters.type, imageFilters.size);
+          if (localData && Array.isArray(localData.results) && localData.results.length >= 5) {
+            data = localData;
+          }
+        } catch {}
+      }
+      if (!data) {
+        data = await apiFetch(`/api/images?q=${encodeURIComponent(query)
 }&type=${encodeURIComponent(imageFilters.type)
 }&size=${encodeURIComponent(imageFilters.size)
 }`);
+      }
       if (sessionId !== activeSessionId) return;
       renderImageSearchResults(sessionId, query, data.results || [], data.provider);
     } catch (error) {
@@ -1550,8 +1566,19 @@
     byId('hud-root').append(loading);
     setHud(true);
     try {
-      const data = await apiFetch(`/api/search?q=${encodeURIComponent(normalized)
+      let data = null;
+      if (electron.search?.web) {
+        try {
+          const localData = await electron.search.web(normalized);
+          if (localData && Array.isArray(localData.results) && localData.results.length > 0) {
+            data = localData;
+          }
+        } catch {}
+      }
+      if (!data) {
+        data = await apiFetch(`/api/search?q=${encodeURIComponent(normalized)
 }`);
+      }
       if (sessionId !== activeSessionId) return;
       renderSearchResults(sessionId, normalized, data.results || [], data.provider);
       restoredSearchQueries.delete(sessionId);
@@ -1664,7 +1691,15 @@
     oauthPopupWindow = popup;
   }
 
-  function makeOAuthButton(provider, labelText, compact = false) {
+  function openLoginScreen() {
+    if (!document.querySelector('.modal-backdrop.open') && !byId('login-screen').classList.contains('open')) {
+      restoreHudAfterModal = hudTabs.has(activeSessionId);
+    }
+    setHud(true);
+    byId('login-screen').classList.add('open');
+  }
+
+  function makeOAuthButton(provider, labelText, compact = false, onClick = null) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = compact ? `guest-auth-btn ${provider}` : `login-btn ${provider}`;
@@ -1693,7 +1728,7 @@
     const span = document.createElement('span');
     span.textContent = labelText;
     btn.append(svg, span);
-    btn.addEventListener('click', () => loginOAuth(provider));
+    btn.addEventListener('click', onClick || (() => loginOAuth(provider)));
     return btn;
   }
 
@@ -1702,6 +1737,9 @@
     localStorage.setItem('faronGuestMode', '1');
     setUser(null);
     byId('login-screen').classList.remove('open');
+    if (!document.querySelector('.modal-backdrop.open')) {
+      setHud(activeRestriction ? true : restoreHudAfterModal);
+    }
     toast('Включён гостевой режим.');
   }
 
@@ -1736,8 +1774,8 @@
       const row = document.createElement('div');
       row.className = 'guest-auth-row';
       row.append(
-        makeOAuthButton('discord', 'Discord', true),
-        makeOAuthButton('google', 'Google', true)
+        makeOAuthButton('discord', 'Discord', true, openLoginScreen),
+        makeOAuthButton('google', 'Google', true, openLoginScreen)
       );
       chip.append(head, row);
     }
@@ -1748,7 +1786,12 @@
     applyAppearance();
     updatePremiumSettings();
     scheduleRenderSessions();
-    byId('login-screen').classList.toggle('open', !user && !guestMode);
+    const wasLoginOpen = byId('login-screen').classList.contains('open');
+    const shouldOpenLogin = !user && !guestMode;
+    byId('login-screen').classList.toggle('open', shouldOpenLogin);
+    if (wasLoginOpen && !shouldOpenLogin && !document.querySelector('.modal-backdrop.open') && !activeRestriction) {
+      setHud(restoreHudAfterModal);
+    }
   }
 
   async function refreshProfile() {
@@ -2019,7 +2062,7 @@
     if (chatBusy) return;
     if (!authToken) {
       toast('Войдите через Discord или Google, чтобы пользоваться FARON AI.', true);
-      byId('login-screen').classList.add('open');
+      openLoginScreen();
       return;
     }
     const input = byId('chat-input');
@@ -2424,7 +2467,7 @@
         openModal('profile-modal');
         refreshProfile();
       } else {
-        byId('login-screen').classList.add('open');
+        openLoginScreen();
       }
     });
     byId('restriction-logout').addEventListener('click', logoutUser);
