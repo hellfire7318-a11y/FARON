@@ -1,5 +1,5 @@
 (() => {
-  const API_BASE = 'http://127.0.0.1:3000';
+  const API_BASE = (window.electron && window.electron.apiBase) || 'http://127.0.0.1:3000';
   const electron = window.electron;
   const sessions = new Map();
   const hudTabs = new Set();
@@ -10,19 +10,43 @@
     matrix: ['#00ff66', '#89ffb5'],
     cyan: ['#22d3ee', '#a5f3fc'],
     violet: ['#b56bff', '#e4c4ff'],
-    amber: ['#ffb020', '#ffe0a3']
+    amber: ['#ffb020', '#ffe0a3'],
+    crimson: ['#ff3355', '#ff99aa'],
+    rose: ['#ff4fd8', '#ffb3ef'],
+    emerald: ['#10b981', '#6ee7b7'],
+    cobalt: ['#3b82f6', '#93c5fd'],
+    gold: ['#facc15', '#fef08a'],
+    lime: ['#a3e635', '#d9f99d'],
+    ice: ['#67e8f9', '#cffafe'],
+    blood: ['#ff6b35', '#ffbe98']
   };
   const homeBackgrounds = {
-    matrix: 'radial-gradient(ellipse at 50% 40%, rgba(0,255,102,.10), #020503 72%)',
-    ocean: 'radial-gradient(ellipse at 50% 40%, rgba(34,211,238,.18), #02050a 72%)',
-    violet: 'radial-gradient(ellipse at 50% 40%, rgba(181,107,255,.18), #06030a 72%)',
-    sunset: 'radial-gradient(ellipse at 50% 40%, rgba(255,176,32,.16), #090603 72%)'
+    matrix: 'radial-gradient(circle at 20% 30%, rgba(0,255,102,.22), transparent 50%), radial-gradient(circle at 80% 70%, rgba(0,180,80,.16), #020503 75%)',
+    ocean: 'radial-gradient(circle at 25% 30%, rgba(34,211,238,.25), transparent 50%), radial-gradient(circle at 75% 75%, rgba(14,116,144,.22), #02050a 75%)',
+    violet: 'radial-gradient(circle at 25% 30%, rgba(181,107,255,.26), transparent 50%), radial-gradient(circle at 80% 70%, rgba(109,40,217,.22), #06030a 75%)',
+    sunset: 'radial-gradient(circle at 25% 30%, rgba(255,176,32,.24), transparent 50%), radial-gradient(circle at 80% 70%, rgba(234,88,12,.22), #090603 75%)',
+    crimson: 'radial-gradient(circle at 25% 30%, rgba(255,51,85,.25), transparent 50%), radial-gradient(circle at 80% 70%, rgba(153,27,27,.22), #090204 75%)',
+    rose: 'radial-gradient(circle at 25% 30%, rgba(255,79,216,.24), transparent 50%), radial-gradient(circle at 80% 70%, rgba(190,24,93,.22), #0a0309 75%)',
+    aurora: 'radial-gradient(circle at 20% 25%, rgba(0,255,153,.22), transparent 50%), radial-gradient(circle at 80% 70%, rgba(56,189,248,.22), #02060a 75%)',
+    cyberpunk: 'radial-gradient(circle at 20% 30%, rgba(255,0,128,.24), transparent 50%), radial-gradient(circle at 80% 70%, rgba(0,229,255,.24), #05020a 75%)',
+    emerald: 'radial-gradient(circle at 25% 30%, rgba(16,185,129,.25), transparent 50%), radial-gradient(circle at 80% 70%, rgba(6,95,70,.22), #020806 75%)',
+    cobalt: 'radial-gradient(circle at 25% 30%, rgba(59,130,246,.26), transparent 50%), radial-gradient(circle at 80% 70%, rgba(30,64,175,.24), #02050c 75%)',
+    gold: 'radial-gradient(circle at 25% 30%, rgba(250,204,21,.22), transparent 50%), radial-gradient(circle at 80% 70%, rgba(161,98,7,.20), #090802 75%)',
+    obsidian: 'radial-gradient(circle at 25% 30%, rgba(148,163,184,.20), transparent 50%), radial-gradient(circle at 80% 70%, rgba(51,65,85,.22), #040507 75%)'
   };
   const sidebarBackgrounds = {
-    matrix: 'linear-gradient(180deg, #06100a, #030805 75%)',
-    ocean: 'linear-gradient(180deg, #07111a, #03070b 75%)',
-    violet: 'linear-gradient(180deg, #10091a, #06030a 75%)',
-    sunset: 'linear-gradient(180deg, #181006, #080502 75%)'
+    matrix: 'linear-gradient(160deg, #06180d, #030805 50%, #092615)',
+    ocean: 'linear-gradient(160deg, #071a28, #03070b 50%, #0a2438)',
+    violet: 'linear-gradient(160deg, #160a26, #06030a 50%, #1e0e35)',
+    sunset: 'linear-gradient(160deg, #241407, #080502 50%, #2c1507)',
+    crimson: 'linear-gradient(160deg, #24070e, #080203 50%, #2d0912)',
+    rose: 'linear-gradient(160deg, #24071e, #080207 50%, #2e0a26)',
+    aurora: 'linear-gradient(160deg, #051c1d, #03070b 50%, #08232d)',
+    cyberpunk: 'linear-gradient(160deg, #1f0622, #04070e 50%, #081e2c)',
+    emerald: 'linear-gradient(160deg, #062118, #020806 50%, #092c20)',
+    cobalt: 'linear-gradient(160deg, #081733, #03060d 50%, #0c2147)',
+    gold: 'linear-gradient(160deg, #211c06, #080702 50%, #2b2308)',
+    obsidian: 'linear-gradient(160deg, #161a21, #050608 50%, #1d222b)'
   };
   const searchEngines = new Set(['farsearch']);
   const resultCounts = new Set(['8', '12', '20']);
@@ -31,11 +55,10 @@
   let currentUser = null;
   let authToken = null;
   let browserAccessEnabled = false;
+  let guestMode = localStorage.getItem('faronGuestMode') !== '0';
   let oauthPopupWindow = null;
   let restoreHudAfterModal = false;
   let chatBusy = false;
-  let supportRefreshTimer = null;
-  let activeSupportUserId = null;
   let activeRestriction = null;
   let restoreHudAfterRestriction = false;
   let accountStatusTimer = null;
@@ -45,6 +68,8 @@
   const imageFilters = { type: 'all', size: 'all' };
   let activePreviewImage = null;
   let activePreviewBlobUrl = null;
+  let activePreviewBlob = null;
+  let activePreviewBlobPromise = null;
   let activeGridBlobUrls = [];
   let activeGifObserver = null;
   let renderSessionsTimer = null;
@@ -109,9 +134,15 @@
     try {
       const records = JSON.parse(localStorage.getItem('faronPinnedTabs') || '[]');
       return Array.isArray(records)
-        ? records.filter((record) => record && typeof record.key === 'string' &&
-          normalizeHttpUrl(record.url)).slice(0, 30)
-          .map((record) => ({ key: record.key, url: normalizeHttpUrl(record.url) }))
+        ? records
+          .filter((record) => record && typeof record.key === 'string' &&
+            (record.url === 'about:blank' || normalizeHttpUrl(record.url)))
+          .slice(0, 30)
+          .map((record) => ({
+            key: record.key,
+            url: record.url === 'about:blank' ? 'about:blank' : normalizeHttpUrl(record.url),
+            searchQuery: typeof record.searchQuery === 'string' ? record.searchQuery : ''
+          }))
         : [];
     } catch {
       return [];
@@ -214,6 +245,14 @@
     }
   }
 
+  function hexToRgb(hex) {
+    const clean = String(hex || '').replace('#', '');
+    if (clean.length !== 6) return [0, 255, 102];
+    const num = parseInt(clean, 16);
+    if (Number.isNaN(num)) return [0, 255, 102];
+    return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+  }
+
   function applyTheme() {
     const premium = isPremium();
     let themeName = localStorage.getItem('faronTheme') || 'matrix';
@@ -224,8 +263,20 @@
       accent = customAccent;
       softAccent = customAccent;
     }
-    document.documentElement.style.setProperty('--green', accent);
-    document.documentElement.style.setProperty('--green-soft', softAccent);
+    const [r, g, b] = hexToRgb(accent);
+    const root = document.documentElement.style;
+    root.setProperty('--green', accent);
+    root.setProperty('--green-soft', softAccent);
+    root.setProperty('--accent-rgb', `${r}, ${g}, ${b}`);
+    root.setProperty('--line', `rgba(${r}, ${g}, ${b}, .22)`);
+    root.setProperty('--bg', `rgb(${Math.round(2 + r * 0.02)}, ${Math.round(3 + g * 0.02)}, ${Math.round(4 + b * 0.02)})`);
+    root.setProperty('--panel', `rgb(${Math.round(5 + r * 0.04)}, ${Math.round(7 + g * 0.04)}, ${Math.round(9 + b * 0.04)})`);
+    root.setProperty('--panel-2', `rgb(${Math.round(8 + r * 0.055)}, ${Math.round(10 + g * 0.055)}, ${Math.round(13 + b * 0.055)})`);
+    root.setProperty('--titlebar-bg', `rgb(${Math.round(3 + r * 0.025)}, ${Math.round(4 + g * 0.025)}, ${Math.round(6 + b * 0.025)})`);
+    root.setProperty('--topbar-bg', `rgba(${Math.round(4 + r * 0.03)}, ${Math.round(5 + g * 0.03)}, ${Math.round(7 + b * 0.03)}, .97)`);
+    root.setProperty('--input-bg', `rgb(${Math.round(4 + r * 0.03)}, ${Math.round(6 + g * 0.03)}, ${Math.round(8 + b * 0.03)})`);
+    root.setProperty('--input-border', `rgba(${r}, ${g}, ${b}, .28)`);
+    root.setProperty('--hover-bg', `rgb(${Math.round(12 + r * 0.075)}, ${Math.round(14 + g * 0.075)}, ${Math.round(18 + b * 0.075)})`);
     const selector = byId('theme-select');
     if (selector) selector.value = themeName;
     const accentPicker = byId('custom-accent-color');
@@ -239,8 +290,9 @@
   }
 
   function applyAppearance() {
-    const homePreset = localStorage.getItem('faronHomeBackground') || 'matrix';
-    const sidebarPreset = localStorage.getItem('faronSidebarBackground') || 'matrix';
+    const loggedIn = Boolean(currentUser);
+    const homePreset = loggedIn ? (localStorage.getItem('faronHomeBackground') || 'matrix') : 'matrix';
+    const sidebarPreset = loggedIn ? (localStorage.getItem('faronSidebarBackground') || 'matrix') : 'matrix';
     const homeWallpaper = isPremium() ? getSavedWallpaper('faronHomeWallpaper') : '';
     const sidebarWallpaper = isPremium() ? getSavedWallpaper('faronSidebarWallpaper') : '';
     const homeBackground = homeWallpaper
@@ -253,9 +305,12 @@
       : sidebarBackgrounds[sidebarPreset] || sidebarBackgrounds.matrix;
     document.documentElement.style.setProperty('--home-background', homeBackground);
     document.documentElement.style.setProperty('--sidebar-background', sidebarBackground);
+    document.body.classList.toggle('has-home-wallpaper', Boolean(homeWallpaper));
+    document.body.classList.toggle('has-sidebar-wallpaper', Boolean(sidebarWallpaper));
   }
 
   function updatePremiumSettings() {
+    const loggedIn = Boolean(currentUser);
     const premium = isPremium();
     const sourceLabels = {
       'discord-role': 'роль Discord',
@@ -263,13 +318,12 @@
       admin: 'выдан администратором'
     };
     const source = currentUser && sourceLabels[currentUser.premiumSource];
-    byId('premium-badge').textContent = premium ? 'PREMIUM' : 'FREE';
+    byId('premium-badge').textContent = premium ? 'PREMIUM' : (loggedIn ? 'FREE' : 'ГОСТЬ');
     byId('premium-status').textContent = premium
-      ? `FARON Premium активен${source ? ` · ${source
-}` : ''
-} · лимит ИИ: ${currentUser.aiLimit
-} в день.`
-      : 'Premium открывает дополнительные функции FarSearch и персонализацию браузера.';
+      ? `FARON Premium активен${source ? ` · ${source}` : ''} · лимит ИИ: ${currentUser.aiLimit} в день.`
+      : loggedIn
+        ? 'Premium открывает дополнительные функции FarSearch и персонализацию браузера.'
+        : 'Гостевой режим: встроенные фоны, обои, закрепление вкладок и FARON AI отключены. Войдите через Discord или Google.';
     const discordDiagnostic = byId('discord-premium-diagnostic');
     const diagnostics = {
       'not-configured': 'Автоматическая проверка роли не настроена: добавьте Discord Bot Token в .env.',
@@ -285,6 +339,15 @@
     discordDiagnostic.textContent = diagnostic || '';
     discordDiagnostic.hidden = !diagnostic;
     byId('theme-select').disabled = !premium;
+    byId('home-background-select').disabled = !loggedIn;
+    byId('sidebar-background-select').disabled = !loggedIn;
+    const chatInput = byId('chat-input');
+    const sendChatBtn = byId('send-chat');
+    if (chatInput) {
+      chatInput.disabled = !loggedIn;
+      chatInput.placeholder = loggedIn ? 'Введите сообщение для ИИ...' : 'Войдите через Discord или Google, чтобы пользоваться FARON AI...';
+    }
+    if (sendChatBtn) sendChatBtn.disabled = !loggedIn;
     byId('premium-result-count').disabled = !premium;
     byId('home-wallpaper').disabled = !premium;
     byId('sidebar-wallpaper').disabled = !premium;
@@ -461,7 +524,7 @@
         : 'ДЕЙСТВИЯ ВРЕМЕННО ОГРАНИЧЕНЫ';
       byId('restriction-description').textContent = activeRestriction.type === 'banned'
         ? 'Доступ к браузеру FARON ограничен.'
-        : 'Поиск, сайты и FARON AI временно отключены. Вы можете связаться с техподдержкой.';
+        : 'Поиск, сайты и FARON AI временно отключены. По вопросам обращайтесь на сервер Discord.';
       byId('restriction-reason').textContent = `Причина: ${activeRestriction.reason || 'не указана'
 }`;
       screen.classList.add('open');
@@ -478,6 +541,42 @@
     accountStatusTimer = window.setInterval(refreshAccountStatus, 10000);
   }
 
+  let broadcastUpdateImageData = '';
+
+  function showCustomUpdatePrompt(info) {
+    byId('update-prompt-title').textContent = info.title || 'Доступно обновление — рекомендуем скачать';
+    const descEl = byId('update-prompt-desc');
+    descEl.textContent = info.description || '';
+    descEl.hidden = !info.description;
+    const imgEl = byId('update-prompt-image');
+    if (info.imageUrl) {
+      imgEl.src = info.imageUrl;
+      imgEl.hidden = false;
+    } else {
+      imgEl.removeAttribute('src');
+      imgEl.hidden = true;
+    }
+    openModal('update-prompt-modal');
+  }
+
+  async function submitBroadcastUpdate() {
+    const title = byId('broadcast-update-title').value.trim();
+    const description = byId('broadcast-update-desc').value.trim();
+    const urlInput = byId('broadcast-update-image-url').value.trim();
+    const imageUrl = broadcastUpdateImageData || urlInput;
+    try {
+      const res = await apiFetch('/api/admin/broadcast-update', {
+        method: 'POST',
+        body: JSON.stringify({ title, description, imageUrl })
+      });
+      localStorage.setItem('faronLastForceUpdateAt', String(res.forceUpdate?.at || Date.now()));
+      closeModal('update-broadcast-modal');
+      toast('Уведомление об обновлении отправлено всем пользователям.');
+    } catch (error) {
+      toast(error.message, true);
+    }
+  }
+
   async function refreshAccountStatus() {
     if (!authToken) {
       if (accountStatusTimer) window.clearInterval(accountStatusTimer);
@@ -488,6 +587,13 @@
     try {
       const data = await apiFetch('/api/me');
       setUser(data.user);
+      if (data.forceUpdate && data.forceUpdate.at) {
+        const lastHandled = Number(localStorage.getItem('faronLastForceUpdateAt') || 0);
+        if (data.forceUpdate.at > lastHandled) {
+          localStorage.setItem('faronLastForceUpdateAt', String(data.forceUpdate.at));
+          showCustomUpdatePrompt(data.forceUpdate);
+        }
+      }
     } catch (error) {
       if (error.status === 403 && error.payload && error.payload.restriction) {
         if (error.payload.user) setUser(error.payload.user);
@@ -559,11 +665,22 @@
       });
       const pin = document.createElement('button');
       const isPinned = pinnedTabs.has(tab.id);
-      pin.className = `session-control session-pin${isPinned ? ' pinned' : ''
-}`;
-      pin.textContent = isPinned ? '◆' : '◇';
-      pin.title = isPinned ? 'Открепить вкладку' : 'Закрепить вкладку';
-      pin.disabled = !normalizeHttpUrl(tab.url);
+      pin.className = `session-control session-pin${isPinned ? ' pinned' : ''}`;
+      const pinSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      pinSvg.setAttribute('viewBox', '0 0 24 24');
+      pinSvg.setAttribute('fill', isPinned ? 'currentColor' : 'none');
+      pinSvg.setAttribute('stroke', 'currentColor');
+      pinSvg.setAttribute('stroke-width', '2');
+      pinSvg.setAttribute('stroke-linecap', 'round');
+      pinSvg.setAttribute('stroke-linejoin', 'round');
+      const pinPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      pinPath.setAttribute('d', 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z');
+      pinSvg.append(pinPath);
+      pin.append(pinSvg);
+      pin.disabled = !currentUser;
+      pin.title = !currentUser
+        ? 'Закрепление вкладок доступно после входа'
+        : (isPinned ? 'Открепить вкладку' : 'Закрепить вкладку');
       pin.setAttribute('aria-label', pin.title);
       pin.addEventListener('click', () => togglePinnedTab(tab));
       row.append(select, pin);
@@ -591,6 +708,10 @@
   }
 
   function togglePinnedTab(tab) {
+    if (!currentUser) {
+      toast('Закрепление вкладок доступно после входа через Discord или Google.', true);
+      return;
+    }
     if (pinnedTabs.has(tab.id)) {
       const key = pinnedTabs.get(tab.id);
       pinnedTabs.delete(tab.id);
@@ -598,16 +719,15 @@
       savePinnedTabRecords();
       toast('Вкладка откреплена.');
     } else {
-      const url = normalizeHttpUrl(tab.url);
-      if (!url) {
-        toast('Сначала откройте сайт, затем закрепите вкладку.', true);
-        return;
-      }
+      const url = normalizeHttpUrl(tab.url) || 'about:blank';
+      const searchQuery = url === 'about:blank'
+        ? searchPages.get(tab.id)?.query || restoredSearchQueries.get(tab.id) || ''
+        : '';
       const key = tabKeys.get(tab.id) || makeTabKey();
       tabKeys.set(tab.id, key);
       pinnedTabs.set(tab.id, key);
       pinnedTabRecords = [
-        { key, url },
+        { key, url, searchQuery },
         ...pinnedTabRecords.filter((record) => record.key !== key)
       ].slice(0, 30);
       savePinnedTabRecords();
@@ -1058,17 +1178,14 @@
     return String(title || 'image').replace(/[/\\?%*:|"<>]/g, '_').replace(/\s+/g, '_').slice(0, 60) || 'image';
   }
 
-  async function fetchProxiedImageBlob(imageUrl) {
+  async function fetchProxiedImageBlob(imageUrl, timeoutMs = 4500) {
     const headers = new Headers();
-    if (authToken) headers.set('Authorization', `Bearer ${authToken
-}`);
-    const response = await fetch(`${API_BASE
-}/api/images/proxy?url=${encodeURIComponent(imageUrl)
-}`, {
+    if (authToken) headers.set('Authorization', `Bearer ${authToken}`);
+    const response = await fetch(`${API_BASE}/api/images/proxy?url=${encodeURIComponent(imageUrl)}`, {
       headers,
-      signal: AbortSignal.timeout(12000)
+      signal: AbortSignal.timeout(timeoutMs)
     });
-    if (!response.ok) throw new Error('Не удалось загрузить оригинал изображения.');
+    if (!response.ok) throw new Error('Не удалось загрузить изображение.');
     return response.blob();
   }
 
@@ -1077,13 +1194,18 @@
     const format = byId('image-download-format').value;
     const btn = byId('image-download-btn');
     btn.disabled = true;
-    btn.textContent = 'Загрузка...';
+    btn.textContent = 'Подготовка...';
     try {
-      let sourceBlob;
-      try {
-        sourceBlob = await fetchProxiedImageBlob(activePreviewImage.imageUrl);
-      } catch {
-        sourceBlob = await fetchProxiedImageBlob(activePreviewImage.thumbnailUrl);
+      let sourceBlob = activePreviewBlob;
+      if (!sourceBlob && activePreviewBlobPromise) {
+        sourceBlob = await activePreviewBlobPromise;
+      }
+      if (!sourceBlob) {
+        try {
+          sourceBlob = await fetchProxiedImageBlob(activePreviewImage.imageUrl, 4500);
+        } catch {
+          sourceBlob = await fetchProxiedImageBlob(activePreviewImage.thumbnailUrl, 4500);
+        }
       }
 
       const base = sanitizeFilenameBase(activePreviewImage.title);
@@ -1153,6 +1275,7 @@
 
   async function openImagePreview(result) {
     activePreviewImage = result;
+    activePreviewBlob = null;
     if (activePreviewBlobUrl) {
       URL.revokeObjectURL(activePreviewBlobUrl);
       activePreviewBlobUrl = null;
@@ -1161,24 +1284,22 @@
     imgEl.src = result.thumbnailUrl;
     imgEl.alt = result.title;
     byId('image-preview-title').textContent = result.title;
-    const dims = result.width && result.height ? `${result.width
-}×${result.height
-} · ` : '';
-    byId('image-preview-meta').textContent = `${dims
-}${result.pageUrl
-}`;
+    const dims = result.width && result.height ? `${result.width}×${result.height} · ` : '';
+    byId('image-preview-meta').textContent = `${dims}${result.pageUrl}`;
     const isGif = /\.gif(?:$|[?#])/i.test(result.imageUrl) || imageFilters.type === 'gif';
     byId('image-download-format').value = isGif ? 'gif' : 'original';
     openModal('image-preview-modal');
 
-    try {
-      const blob = await fetchProxiedImageBlob(result.imageUrl);
-      if (activePreviewImage !== result) return;
-      activePreviewBlobUrl = URL.createObjectURL(blob);
-      imgEl.src = activePreviewBlobUrl;
-    } catch {
-      return;
-    }
+    activePreviewBlobPromise = fetchProxiedImageBlob(result.imageUrl, 4500)
+      .catch(() => fetchProxiedImageBlob(result.thumbnailUrl, 4500))
+      .then((blob) => {
+        if (activePreviewImage !== result) return null;
+        activePreviewBlob = blob;
+        activePreviewBlobUrl = URL.createObjectURL(blob);
+        imgEl.src = activePreviewBlobUrl;
+        return blob;
+      })
+      .catch(() => null);
   }
 
   function renderImageSearchResults(sessionId, query, results, provider = 'wikimedia-commons') {
@@ -1502,7 +1623,7 @@
   }
 
   function openModal(id) {
-    if (activeRestriction && id !== 'support-modal') return;
+    if (activeRestriction) return;
     if (!document.querySelector('.modal-backdrop.open')) {
       restoreHudAfterModal = hudTabs.has(activeSessionId);
     }
@@ -1516,7 +1637,6 @@
     if (!document.querySelector('.modal-backdrop.open')) {
       setHud(activeRestriction ? true : restoreHudAfterModal);
     }
-    updateSupportPolling();
   }
 
   async function loginOAuth(provider) {
@@ -1544,29 +1664,91 @@
     oauthPopupWindow = popup;
   }
 
+  function makeOAuthButton(provider, labelText, compact = false) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = compact ? `guest-auth-btn ${provider}` : `login-btn ${provider}`;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    if (provider === 'discord') {
+      svg.setAttribute('fill', '#5865F2');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028ZM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418Zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418Z');
+      svg.append(path);
+    } else {
+      const paths = [
+        ['#EA4335', 'M12 5c1.617 0 3.068.556 4.21 1.648l3.156-3.156C17.456 1.71 14.966 1 12 1 7.392 1 3.408 3.64 1.47 7.49l3.675 2.852C6.012 7.728 8.761 5 12 5Z'],
+        ['#4285F4', 'M23.49 12.275c0-.765-.068-1.5-.196-2.205H12v4.51h6.46c-.278 1.498-1.123 2.768-2.393 3.618l3.696 2.868c2.16-1.992 3.727-4.925 3.727-8.791Z'],
+        ['#FBBC05', 'M5.145 14.658A6.97 6.97 0 0 1 4.78 12c0-.924.16-1.82.365-2.658L1.47 6.49A11.96 11.96 0 0 0 0 12c0 1.936.464 3.767 1.47 5.51l3.675-2.852Z'],
+        ['#34A853', 'M12 23c3.24 0 5.956-1.074 7.94-2.934l-3.695-2.868c-1.074.72-2.448 1.145-4.245 1.145-3.239 0-5.988-2.728-6.855-5.342L1.47 15.853C3.408 19.703 7.392 23 12 23Z']
+      ];
+      for (const [fill, d] of paths) {
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('fill', fill);
+        p.setAttribute('d', d);
+        svg.append(p);
+      }
+    }
+    const span = document.createElement('span');
+    span.textContent = labelText;
+    btn.append(svg, span);
+    btn.addEventListener('click', () => loginOAuth(provider));
+    return btn;
+  }
+
+  function enterGuestMode() {
+    guestMode = true;
+    localStorage.setItem('faronGuestMode', '1');
+    setUser(null);
+    byId('login-screen').classList.remove('open');
+    toast('Включён гостевой режим.');
+  }
+
   function setUser(user) {
     currentUser = user;
+    if (user) {
+      guestMode = false;
+      localStorage.removeItem('faronGuestMode');
+    }
     setAccountRestriction(getUserRestriction(user));
     const chip = byId('user-chip');
     chip.replaceChildren();
-    if (user && user.avatar) {
-      const image = document.createElement('img');
-      image.src = user.avatar;
-      image.alt = '';
-      chip.append(image);
+    chip.classList.toggle('guest-mode', !user);
+    if (user) {
+      if (user.avatar) {
+        const image = document.createElement('img');
+        image.src = user.avatar;
+        image.alt = '';
+        chip.append(image);
+      }
+      const label = document.createElement('span');
+      label.textContent = user.username;
+      chip.append(label);
+    } else {
+      const head = document.createElement('div');
+      head.className = 'guest-chip-head';
+      const dot = document.createElement('span');
+      dot.className = 'guest-chip-dot';
+      const title = document.createElement('span');
+      title.textContent = 'Гостевой режим';
+      head.append(dot, title);
+      const row = document.createElement('div');
+      row.className = 'guest-auth-row';
+      row.append(
+        makeOAuthButton('discord', 'Discord', true),
+        makeOAuthButton('google', 'Google', true)
+      );
+      chip.append(head, row);
     }
-    const label = document.createElement('span');
-    label.textContent = user ? user.username : 'Гость';
-    chip.append(label);
     const loginButton = byId('open-login-top');
     loginButton.textContent = user ? 'ПРОФИЛЬ' : 'ВХОД';
     loginButton.title = user ? 'Открыть профиль' : 'Войти в FARON Browser';
-    byId('open-admin').hidden = !user || !['admin', 'moderator', 'helper'].includes(user.role);
-    byId('support-inbox-open').hidden = !user ||
-      (!user.supportRole && !['admin', 'moderator', 'helper'].includes(user.role));
+    applyTheme();
+    applyAppearance();
     updatePremiumSettings();
     scheduleRenderSessions();
-    byId('login-screen').classList.toggle('open', !user);
+    byId('login-screen').classList.toggle('open', !user && !guestMode);
   }
 
   async function refreshProfile() {
@@ -1574,15 +1756,15 @@
     content.replaceChildren();
     if (!authToken) {
       const text = document.createElement('p');
-      text.textContent = 'Вы вошли как гость. Войдите через Discord или Google для использования профиля.';
+      text.textContent = 'Вы используете гостевой режим. Войдите через Discord или Google, чтобы открыть профиль, синхронизацию и Premium-функции.';
       content.append(text);
-      const loginDiscord = document.createElement('button');
-      loginDiscord.textContent = 'Войти через Discord';
-      loginDiscord.addEventListener('click', () => loginOAuth('discord'));
-      const loginGoogle = document.createElement('button');
-      loginGoogle.textContent = 'Войти через Google';
-      loginGoogle.addEventListener('click', () => loginOAuth('google'));
-      content.append(loginDiscord, loginGoogle);
+      const actions = document.createElement('div');
+      actions.className = 'login-actions';
+      actions.append(
+        makeOAuthButton('discord', 'Войти через Discord', false),
+        makeOAuthButton('google', 'Войти через Google', false)
+      );
+      content.append(actions);
       return;
     }
     try {
@@ -1633,8 +1815,8 @@
       for (const item of [
         'Веб-поиск и до 100 картинок / GIF',
         'Скачивание в PNG, JPG, WebP и GIF',
-        'AdBlock и турбо-загрузки файлов',
-        '4 темы фона и закрепление вкладок',
+        'AdBlock и управление загрузками',
+        '12 тем фона и закрепление вкладок',
         `Чат с FARON AI (${u.tier === 'premium' ? 'базовый' : `${u.aiLimit
 }/день`
 })`
@@ -1656,7 +1838,7 @@
 }/день` : 'в 2× больше'
 })`,
         'Свои обои и любой цвет акцента',
-        '4 неоновые цветовые схемы',
+        '12 неоновых цветовых схем',
         'Быстрые ссылки и история поиска',
         'Свои названия и цвета для вкладок'
       ]) {
@@ -1668,6 +1850,105 @@
 
       grid.append(freeBox, premBox);
       content.append(grid);
+
+      {
+        const keyBox = document.createElement('div');
+        keyBox.className = 'profile-key-box';
+        const keyTitle = document.createElement('h4');
+        keyTitle.textContent = u.tier === 'premium' ? 'АКТИВАЦИЯ PREMIUM-КЛЮЧА (PREMIUM АКТИВЕН)' : 'АКТИВАЦИЯ PREMIUM-КЛЮЧА';
+        const keyRow = document.createElement('div');
+        keyRow.className = 'profile-key-row';
+        const keyInput = document.createElement('input');
+        keyInput.type = 'text';
+        keyInput.placeholder = 'FARON-XXXXXXXX-XXXXXXXX';
+        keyInput.maxLength = 32;
+        const redeemBtn = document.createElement('button');
+        redeemBtn.className = 'primary-button';
+        redeemBtn.textContent = 'Активировать';
+        redeemBtn.addEventListener('click', async () => {
+          const code = keyInput.value.trim();
+          if (!code) { toast('Введите ключ активации.', true); return; }
+          try {
+            const res = await apiFetch('/api/premium/redeem', {
+              method: 'POST',
+              body: JSON.stringify({ code })
+            });
+            setUser(res.user);
+            toast('FARON Premium активирован по ключу!');
+            await refreshProfile();
+          } catch (error) {
+            toast(error.message, true);
+          }
+        });
+        keyRow.append(keyInput, redeemBtn);
+        keyBox.append(keyTitle, keyRow);
+        content.append(keyBox);
+      }
+
+      if (u.role === 'admin') {
+        const ownerBox = document.createElement('div');
+        ownerBox.className = 'profile-key-box';
+        const ownerTitle = document.createElement('h4');
+        ownerTitle.textContent = 'ПАНЕЛЬ ВЛАДЕЛЬЦА · КЛЮЧИ И ОБНОВЛЕНИЯ';
+        const ownerActions = document.createElement('div');
+        ownerActions.className = 'settings-actions';
+        const genBtn = document.createElement('button');
+        genBtn.className = 'primary-button';
+        genBtn.textContent = 'Сгенерировать ключ';
+        const updBtn = document.createElement('button');
+        updBtn.textContent = 'Обновить браузер у всех';
+        updBtn.addEventListener('click', () => openModal('update-broadcast-modal'));
+        const keyList = document.createElement('div');
+        keyList.className = 'key-list';
+
+        const loadKeys = async () => {
+          try {
+            const kData = await apiFetch('/api/premium/keys');
+            keyList.replaceChildren();
+            for (const item of kData.keys || []) {
+              const row = document.createElement('div');
+              row.className = 'key-item';
+              const codeEl = document.createElement('code');
+              codeEl.textContent = item.code;
+              const statusEl = document.createElement('span');
+              statusEl.textContent = item.usedBy ? `Использован (${item.usedByName || item.usedBy})` : 'Активен';
+              const copyBtn = document.createElement('button');
+              copyBtn.textContent = 'Копировать';
+              copyBtn.addEventListener('click', () => {
+                navigator.clipboard.writeText(item.code).then(() => toast('Ключ скопирован.')).catch(() => {});
+              });
+              const delBtn = document.createElement('button');
+              delBtn.textContent = '×';
+              delBtn.addEventListener('click', async () => {
+                await apiFetch(`/api/premium/keys/${encodeURIComponent(item.code)}`, { method: 'DELETE' });
+                await loadKeys();
+              });
+              row.append(codeEl, statusEl, copyBtn, delBtn);
+              keyList.append(row);
+            }
+          } catch (error) {
+            keyList.textContent = error.message;
+          }
+        };
+
+        genBtn.addEventListener('click', async () => {
+          try {
+            const res = await apiFetch('/api/premium/keys', { method: 'POST' });
+            if (res.key?.code) {
+              navigator.clipboard.writeText(res.key.code).catch(() => {});
+              toast(`Ключ создан и скопирован: ${res.key.code}`);
+            }
+            await loadKeys();
+          } catch (error) {
+            toast(error.message, true);
+          }
+        });
+
+        ownerActions.append(genBtn, updBtn);
+        ownerBox.append(ownerTitle, ownerActions, keyList);
+        content.append(ownerBox);
+        loadKeys();
+      }
 
       const actions = document.createElement('div');
       actions.className = 'settings-actions';
@@ -1700,7 +1981,7 @@
     authToken = null;
     browserAccessEnabled = false;
     try {
-      await electron.auth.setBrowserAccess(null);
+      await electron.auth.setBrowserAccess('guest');
     } catch (error) {
       toast(`Не удалось закрыть доступ к браузеру: ${error.message
 }`, true);
@@ -1714,9 +1995,10 @@
     localStorage.removeItem('faronToken');
     if (accountStatusTimer) window.clearInterval(accountStatusTimer);
     accountStatusTimer = null;
+    guestMode = true;
+    localStorage.setItem('faronGuestMode', '1');
     setUser(null);
-    byId('login-screen').classList.add('open');
-    toast('Вы вышли из аккаунта.');
+    toast('Вы вышли в гостевой режим.');
   }
 
   function appendChatLine(author, text, isError = false) {
@@ -1761,501 +2043,6 @@
     }
   }
 
-  let pendingModeration = null;
-
-  function openModerationModal(user, action) {
-    pendingModeration = { user, action };
-    const titleEl = byId('moderation-modal-title');
-    const infoEl = byId('moderation-target-info');
-    const durationSec = byId('moderation-duration-section');
-    const presetsEl = byId('moderation-presets');
-    const durationInput = byId('moderation-duration');
-    const reasonSec = byId('moderation-reason-section');
-    const reasonInput = byId('moderation-reason');
-    const limitSec = byId('moderation-limit-section');
-    const limitInput = byId('moderation-limit');
-    const confirmBtn = byId('moderation-confirm-btn');
-
-    presetsEl.replaceChildren();
-    reasonInput.value = '';
-
-    const titles = {
-      ban: 'БЛОКИРОВКА ПОЛЬЗОВАТЕЛЯ',
-      mute: 'МУТ ПОЛЬЗОВАТЕЛЯ',
-      warn: 'ПРЕДУПРЕЖДЕНИЕ',
-      'set-ai-limit': 'ЛИМИТ ИИ'
-    };
-    titleEl.textContent = titles[action] || 'МОДЕРАЦИЯ';
-    infoEl.textContent = `Пользователь: ${user.username
-} (${user.id
-})`;
-
-    if (action === 'ban' || action === 'mute') {
-      durationSec.hidden = false;
-      reasonSec.hidden = false;
-      limitSec.hidden = true;
-      const isBan = action === 'ban';
-      durationInput.min = isBan ? '0' : '1';
-      durationInput.max = isBan ? '43200' : '10080';
-      durationInput.value = isBan ? '60' : '60';
-      const presets = isBan
-        ? [[10, '10 мин'], [60, '1 час'], [1440, '1 день'], [10080, '7 дней'], [43200, '30 дней'], [0, 'Навсегда']]
-        : [[10, '10 мин'], [60, '1 час'], [1440, '1 день'], [10080, '7 дней']];
-      for (const [mins, label] of presets) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `mod-preset-btn${mins === 60 ? ' active' : ''
-}`;
-        btn.textContent = label;
-        btn.addEventListener('click', () => {
-          durationInput.value = String(mins);
-          presetsEl.querySelectorAll('.mod-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
-        });
-        presetsEl.append(btn);
-      }
-      confirmBtn.textContent = isBan ? 'Заблокировать' : 'Выдать мут';
-      confirmBtn.className = 'mod-submit-danger';
-    } else if (action === 'warn') {
-      durationSec.hidden = true;
-      reasonSec.hidden = false;
-      limitSec.hidden = true;
-      confirmBtn.textContent = 'Выдать предупреждение';
-      confirmBtn.className = '';
-    } else if (action === 'set-ai-limit') {
-      durationSec.hidden = true;
-      reasonSec.hidden = true;
-      limitSec.hidden = false;
-      limitInput.value = String(user.aiLimit);
-      confirmBtn.textContent = 'Сохранить лимит';
-      confirmBtn.className = '';
-    }
-
-    openModal('moderation-modal');
-  }
-
-  async function submitModerationModal() {
-    if (!pendingModeration) return;
-    const { user, action } = pendingModeration;
-    const body = { userId: user.id, action };
-
-    if (action === 'ban' || action === 'mute') {
-      const duration = Number(byId('moderation-duration').value);
-      const maxMin = action === 'ban' ? 43200 : 10080;
-      const minMin = action === 'ban' ? 0 : 1;
-      if (!Number.isInteger(duration) || duration < minMin || duration > maxMin) {
-        toast(`Укажите длительность от ${minMin
-} до ${maxMin
-} минут.`, true);
-        return;
-      }
-      body.durationMinutes = duration;
-      body.reason = byId('moderation-reason').value.trim().slice(0, 300);
-    } else if (action === 'warn') {
-      body.reason = byId('moderation-reason').value.trim().slice(0, 300);
-    } else if (action === 'set-ai-limit') {
-      const limit = Number(byId('moderation-limit').value);
-      if (!Number.isInteger(limit) || limit < 0 || limit > 500) {
-        toast('Укажите целый лимит от 0 до 500.', true);
-        return;
-      }
-      body.limit = limit;
-    }
-
-    try {
-      const result = await apiFetch('/api/admin/moderate', {
-        method: 'POST',
-        body: JSON.stringify(body)
-      });
-      closeModal('moderation-modal');
-      pendingModeration = null;
-      toast(`Выполнено: ${action
-}.`);
-      await loadAdminUsers();
-    } catch (error) {
-      toast(error.message, true);
-    }
-  }
-
-  async function performAdminAction(user, action) {
-    if (['ban', 'mute', 'warn', 'set-ai-limit'].includes(action)) {
-      openModerationModal(user, action);
-      return;
-    }
-    try {
-      const result = await apiFetch('/api/admin/moderate', {
-        method: 'POST',
-        body: JSON.stringify({ userId: user.id, action })
-      });
-      toast(`Выполнено: ${action
-}. Новый лимит ИИ: ${result.user.aiLimit
-}/день.`);
-      await loadAdminUsers();
-    } catch (error) {
-      toast(error.message, true);
-    }
-  }
-
-  async function loadAdminUsers() {
-    const content = byId('admin-content');
-    content.textContent = 'Загрузка данных...';
-    try {
-      const data = await apiFetch('/api/admin/users');
-      content.replaceChildren();
-      if (!data.users.length) {
-        content.textContent = 'Пользователей пока нет.';
-        return;
-      }
-      const admin = currentUser && currentUser.role === 'admin';
-      for (const user of data.users) {
-        const row = document.createElement('div');
-        row.className = 'download-item';
-        const label = document.createElement('p');
-        const premiumSource = user.premiumRole ? ' · роль Premium'
-          : user.boosting ? ' · бустер'
-            : user.premiumSource === 'admin' ? ' · Premium админа' : '';
-        label.textContent = `${user.username
-} (${user.id
-}) · ${user.status
-} · ${user.tier
-} · ${user.role
-} · ИИ ${user.aiLimit
-}/день${premiumSource
-}`;
-        row.append(label);
-
-        const actions = [
-          ['warn', 'Предупредить'],
-          ['mute', 'Мут']
-        ];
-        const isHelper = currentUser && currentUser.role === 'helper';
-        if (admin) {
-          actions.push([user.status === 'banned' ? 'unban' : 'ban', user.status === 'banned' ? 'Разбанить' : 'Бан']);
-          actions.push(
-            [user.boosting ? 'boost-premium'
-              : user.premiumRole ? 'role-premium'
-                : user.premiumSource === 'admin' ? 'revoke-premium' : 'grant-premium',
-              user.boosting ? 'Premium за буст'
-                : user.premiumRole ? 'Premium по роли Discord'
-                  : user.premiumSource === 'admin' ? 'Забрать Premium' : 'Выдать Premium'],
-            ['adjust-ai-limit', 'ИИ +10'],
-            ['adjust-ai-limit', 'ИИ −10'],
-            ['set-ai-limit', 'Задать лимит'],
-            ['reset-ai-limit', 'Сбросить лимит']
-          );
-        } else if (!isHelper && user.status !== 'banned') {
-          actions.push(['ban', 'Бан']);
-        }
-        for (const [action, title] of actions) {
-          if (action === 'boost-premium' || action === 'role-premium') {
-            const button = document.createElement('button');
-            button.textContent = title;
-            button.disabled = true;
-            row.append(button);
-            continue;
-          }
-          if (action === 'unban' && user.status !== 'banned') continue;
-          if (action === 'ban' && user.status === 'banned') continue;
-          const button = document.createElement('button');
-          button.textContent = title;
-          if (action === 'adjust-ai-limit') {
-            button.addEventListener('click', async () => {
-              const delta = title.includes('+') ? 10 : -10;
-              try {
-                await apiFetch('/api/admin/moderate', {
-                  method: 'POST',
-                  body: JSON.stringify({ userId: user.id, action, delta })
-                });
-                await loadAdminUsers();
-              } catch (error) {
-                toast(error.message, true);
-              }
-            });
-          } else {
-            button.addEventListener('click', () => performAdminAction(user, action));
-          }
-          row.append(button);
-        }
-        if (admin && user.role !== 'admin') {
-          const roleSelect = document.createElement('select');
-          roleSelect.className = 'admin-role-select';
-          for (const [val, text] of [['user', 'Пользователь'], ['helper', 'Хелпер'], ['moderator', 'Модератор']]) {
-            const opt = document.createElement('option');
-            opt.value = val;
-            opt.textContent = text;
-            roleSelect.append(opt);
-          }
-          roleSelect.value = ['user', 'helper', 'moderator'].includes(user.role) ? user.role : 'user';
-          roleSelect.addEventListener('change', async (ev) => {
-            try {
-              await apiFetch('/api/admin/moderate', {
-                method: 'POST',
-                body: JSON.stringify({ userId: user.id, action: 'set-role', role: ev.currentTarget.value })
-              });
-              toast(`Роль для ${user.username
-} обновлена.`);
-              await loadAdminUsers();
-            } catch (error) {
-              toast(error.message, true);
-              await loadAdminUsers();
-            }
-          });
-          row.append(roleSelect);
-        }
-        content.append(row);
-      }
-    } catch (error) {
-      content.textContent = error.message;
-      toast(error.message, true);
-    }
-  }
-
-  async function openAdmin() {
-    if (!currentUser || !['admin', 'moderator', 'helper'].includes(currentUser.role)) {
-      toast('Админ-панель доступна только сотрудникам.', true);
-      return;
-    }
-    openModal('admin-modal');
-    await loadAdminUsers();
-  }
-
-  async function sendSupport() {
-    const message = byId('support-message').value.trim();
-    if (!message) {
-      toast('Введите сообщение.', true);
-      return;
-    }
-    try {
-      const data = await apiFetch('/api/support', { method: 'POST', body: JSON.stringify({ message }) });
-      byId('support-status').textContent = data.message;
-      byId('support-message').value = '';
-      await loadMySupportMessages();
-    } catch (error) {
-      byId('support-status').textContent = error.message;
-      toast(error.message, true);
-    }
-  }
-
-  function renderSupportMessages(container, messages) {
-    container.replaceChildren();
-    if (!messages.length) {
-      container.textContent = 'Сообщений пока нет.';
-      return;
-    }
-    for (const message of messages) {
-      const item = document.createElement('div');
-      item.className = `support-message${message.senderRole === 'support' ? ' from-staff' : ''
-}`;
-      const meta = document.createElement('span');
-      meta.className = 'support-message-meta';
-      const date = new Date(message.createdAt);
-      meta.textContent = `${message.senderName || message.username || 'Участник'
-} · ${
-        Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ru-RU')
-
-}`;
-      const text = document.createElement('div');
-      text.textContent = message.message;
-      item.append(meta, text);
-      container.append(item);
-    }
-    container.scrollTop = container.scrollHeight;
-  }
-
-  function formatTicketStatusText(ticket) {
-    if (!ticket || ticket.status === 'open') return { cls: 'open', text: 'Тикет открыт' };
-    if (ticket.status === 'escalated') return { cls: 'escalated', text: 'Передан администраторам' };
-    return { cls: 'closed', text: 'Тикет закрыт' };
-  }
-
-  async function startNewSupportTicket() {
-    try {
-      await apiFetch('/api/support/new', { method: 'POST' });
-      byId('support-status').textContent = '';
-      await loadMySupportMessages();
-    } catch (error) {
-      toast(error.message, true);
-    }
-  }
-
-  async function loadMySupportMessages(quiet = false) {
-    try {
-      const data = await apiFetch('/api/support/messages');
-      const statusEl = byId('support-ticket-status');
-      const info = formatTicketStatusText(data.ticket);
-      const isClosed = Boolean(data.ticket && data.ticket.status === 'closed');
-      statusEl.replaceChildren();
-      const badge = document.createElement('span');
-      badge.className = `ticket-badge ${info.cls
-}`;
-      badge.textContent = info.text;
-      statusEl.append(badge);
-      if (isClosed) {
-        statusEl.append(document.createTextNode(' · Чат скрыт. Начните новый тикет для нового вопроса.'));
-      }
-      byId('support-chat-log').hidden = isClosed;
-      byId('support-message').hidden = isClosed;
-      byId('send-support').hidden = isClosed;
-      byId('start-new-ticket').hidden = !isClosed;
-      if (!isClosed) renderSupportMessages(byId('support-chat-log'), data.messages || []);
-      else byId('support-chat-log').replaceChildren();
-    } catch (error) {
-      if (!quiet) {
-        byId('support-status').textContent = error.message;
-        toast(error.message, true);
-      }
-    }
-  }
-
-  function renderSupportThreads(conversations) {
-    const list = byId('support-thread-list');
-    list.replaceChildren();
-    if (!conversations.length) {
-      list.textContent = 'Новых обращений пока нет.';
-      return;
-    }
-    for (const conversation of conversations) {
-      const button = document.createElement('button');
-      button.className = `support-thread-button${conversation.userId === activeSupportUserId ? ' active' : ''
-}`;
-      button.dataset.userId = conversation.userId;
-      button.setAttribute('aria-pressed', String(conversation.userId === activeSupportUserId));
-      const name = document.createElement('strong');
-      const tag = conversation.status === 'closed' ? '[ЗАКРЫТ] ' : conversation.status === 'escalated' ? '[ПЕРЕДАН] ' : '[ОТКРЫТ] ';
-      name.textContent = `${tag
-}${conversation.username
-} · ${conversation.userId
-}`;
-      const preview = document.createElement('span');
-      preview.textContent = `${conversation.lastMessage
-} · ${conversation.messageCount
-} сообщ.`;
-      button.append(name, preview);
-      button.addEventListener('click', () => loadSupportThread(conversation.userId));
-      list.append(button);
-    }
-  }
-
-  let activeSupportTicketStatus = 'open';
-
-  async function updateSupportTicketStatus(status) {
-    if (!activeSupportUserId) return;
-    try {
-      await apiFetch(`/api/support/inbox/${encodeURIComponent(activeSupportUserId)
-}/status`, {
-        method: 'POST',
-        body: JSON.stringify({ status })
-      });
-      await loadSupportInbox(true);
-    } catch (error) {
-      toast(error.message, true);
-    }
-  }
-
-  async function loadSupportThread(userId, quiet = false) {
-    try {
-      const data = await apiFetch(`/api/support/inbox/${encodeURIComponent(userId)
-}`);
-      activeSupportUserId = data.user.id;
-      const ticket = data.ticket || { status: 'open' };
-      activeSupportTicketStatus = ticket.status || 'open';
-      byId('support-thread-title').textContent = `${data.user.username
-} · ${data.user.id
-}`;
-      const badge = byId('support-ticket-badge');
-      const info = formatTicketStatusText(ticket);
-      badge.className = `ticket-badge ${info.cls
-}`;
-      badge.textContent = info.text;
-      badge.hidden = false;
-      byId('ticket-escalate-btn').disabled = activeSupportTicketStatus === 'escalated';
-      byId('ticket-toggle-btn').disabled = false;
-      byId('ticket-toggle-btn').textContent = activeSupportTicketStatus === 'closed' ? 'Открыть тикет' : 'Закрыть тикет';
-      byId('send-support-reply').disabled = false;
-      byId('support-reply').disabled = false;
-      byId('support-thread-list').querySelectorAll('.support-thread-button').forEach((button) => {
-        const selected = button.dataset.userId === activeSupportUserId;
-        button.classList.toggle('active', selected);
-        button.setAttribute('aria-pressed', String(selected));
-      });
-      renderSupportMessages(byId('support-thread-messages'), data.messages || []);
-    } catch (error) {
-      if (!quiet) toast(error.message, true);
-    }
-  }
-
-  async function loadSupportInbox(quiet = false) {
-    try {
-      const data = await apiFetch('/api/support/inbox');
-      const conversations = data.conversations || [];
-      activeSupportUserId = conversations.some((item) => item.userId === activeSupportUserId)
-        ? activeSupportUserId
-        : conversations[0]?.userId || null;
-      renderSupportThreads(conversations);
-      if (activeSupportUserId) {
-        await loadSupportThread(activeSupportUserId, quiet);
-      } else {
-        activeSupportUserId = null;
-        byId('support-thread-title').textContent = 'Новых обращений нет';
-        byId('support-ticket-badge').hidden = true;
-        byId('ticket-escalate-btn').disabled = true;
-        byId('ticket-toggle-btn').disabled = true;
-        byId('support-thread-messages').textContent = '';
-        byId('send-support-reply').disabled = true;
-        byId('support-reply').disabled = true;
-      }
-    } catch (error) {
-      if (!quiet) {
-        byId('support-thread-list').textContent = error.message;
-        toast(error.message, true);
-      }
-    }
-  }
-
-  async function sendSupportReply() {
-    const message = byId('support-reply').value.trim();
-    if (!activeSupportUserId || !message) {
-      toast('Выберите обращение и напишите ответ.', true);
-      return;
-    }
-    try {
-      await apiFetch(`/api/support/inbox/${encodeURIComponent(activeSupportUserId)
-}/reply`, {
-        method: 'POST',
-        body: JSON.stringify({ message })
-      });
-      byId('support-reply').value = '';
-      await loadSupportInbox(true);
-    } catch (error) {
-      toast(error.message, true);
-    }
-  }
-
-  function updateSupportPolling() {
-    const shouldPoll = byId('support-modal').classList.contains('open') ||
-      byId('support-inbox-modal').classList.contains('open');
-    if (!shouldPoll) {
-      if (supportRefreshTimer) window.clearInterval(supportRefreshTimer);
-      supportRefreshTimer = null;
-      return;
-    }
-    if (supportRefreshTimer) return;
-    supportRefreshTimer = window.setInterval(() => {
-      if (byId('support-modal').classList.contains('open')) loadMySupportMessages(true);
-      if (byId('support-inbox-modal').classList.contains('open')) loadSupportInbox(true);
-    }, 5000);
-  }
-
-  function openSupport() {
-    openModal('support-modal');
-    loadMySupportMessages();
-    updateSupportPolling();
-  }
-
-  function openSupportInbox() {
-    openModal('support-inbox-modal');
-    loadSupportInbox();
-    updateSupportPolling();
-  }
 
   function addDownloadEvent(event, message) {
       const list = byId('downloads-list');
@@ -2549,10 +2336,20 @@
     byId('window-close').addEventListener('click', () => electron.window.close());
     byId('new-tab').addEventListener('click', async () => {
       if (activeRestriction) return;
-      const id = await electron.tabs.create('about:blank');
-      tabKeys.set(id, makeTabKey());
-      hudTabs.add(id);
-      renderHUDHome(id);
+      try {
+        const id = await electron.tabs.create('about:blank');
+        if (!id) return;
+        if (!sessions.has(id)) {
+          sessions.set(id, { id, url: 'about:blank', title: 'Новая вкладка' });
+        }
+        tabKeys.set(id, makeTabKey());
+        hudTabs.add(id);
+        activeSessionId = id;
+        renderHUDHome(id);
+        scheduleRenderSessions();
+      } catch (error) {
+        toast(`Не удалось создать вкладку: ${error.message}`, true);
+      }
     });
     byId('nav-back').addEventListener('click', () => {
       if (activeRestriction) return;
@@ -2630,20 +2427,31 @@
         byId('login-screen').classList.add('open');
       }
     });
-    byId('open-admin').addEventListener('click', openAdmin);
-    byId('open-support').addEventListener('click', openSupport);
-    byId('restriction-support').addEventListener('click', openSupport);
     byId('restriction-logout').addEventListener('click', logoutUser);
-    byId('support-inbox-open').addEventListener('click', openSupportInbox);
-    byId('send-support-reply').addEventListener('click', sendSupportReply);
-    byId('ticket-escalate-btn').addEventListener('click', () => updateSupportTicketStatus('escalated'));
-    byId('ticket-toggle-btn').addEventListener('click', () => updateSupportTicketStatus(activeSupportTicketStatus === 'closed' ? 'open' : 'closed'));
     byId('open-chat').addEventListener('click', () => openModal('chat-modal'));
     byId('open-downloads').addEventListener('click', () => openModal('downloads-modal'));
     document.querySelectorAll('.modal-close, .modal-cancel-btn').forEach((button) => {
       button.addEventListener('click', () => closeModal(button.dataset.close));
     });
-    byId('moderation-confirm-btn').addEventListener('click', submitModerationModal);
+    byId('broadcast-update-image-file').addEventListener('change', (ev) => {
+      const file = ev.currentTarget.files && ev.currentTarget.files[0];
+      if (!file) { broadcastUpdateImageData = ''; return; }
+      if (file.size > 512 * 1024) {
+        ev.currentTarget.value = '';
+        toast('Выберите картинку до 512 КБ.', true);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => { broadcastUpdateImageData = typeof reader.result === 'string' ? reader.result : ''; };
+      reader.readAsDataURL(file);
+    });
+    byId('broadcast-update-send').addEventListener('click', submitBroadcastUpdate);
+    byId('update-prompt-install').addEventListener('click', async () => {
+      closeModal('update-prompt-modal');
+      if (electron.app && electron.app.checkForUpdates) {
+        await electron.app.checkForUpdates(true);
+      }
+    });
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
       backdrop.addEventListener('click', (event) => {
         if (event.target === backdrop) closeModal(backdrop.id);
@@ -2651,6 +2459,7 @@
     });
     byId('login-discord').addEventListener('click', () => loginOAuth('discord'));
     byId('login-google').addEventListener('click', () => loginOAuth('google'));
+    if (byId('login-guest')) byId('login-guest').addEventListener('click', enterGuestMode);
     byId('send-chat').addEventListener('click', sendChat);
     byId('chat-input').addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey) {
@@ -2658,8 +2467,6 @@
         sendChat();
       }
     });
-    byId('send-support').addEventListener('click', sendSupport);
-    byId('start-new-ticket').addEventListener('click', startNewSupportTicket);
     byId('clear-session').addEventListener('click', logoutUser);
     byId('theme-select').addEventListener('change', (event) => {
       if (!currentUser || currentUser.tier !== 'premium' || !themes[event.currentTarget.value]) {
@@ -2672,6 +2479,11 @@
       applyTheme();
     });
     byId('home-background-select').addEventListener('change', (event) => {
+      if (!currentUser) {
+        event.currentTarget.value = 'matrix';
+        toast('Встроенные фоны доступны после входа через Discord или Google.', true);
+        return;
+      }
       const preset = event.currentTarget.value;
       if (!Object.hasOwn(homeBackgrounds, preset)) {
         event.currentTarget.value = 'matrix';
@@ -2683,6 +2495,11 @@
       refreshHomeIfVisible();
     });
     byId('sidebar-background-select').addEventListener('change', (event) => {
+      if (!currentUser) {
+        event.currentTarget.value = 'matrix';
+        toast('Встроенные фоны доступны после входа через Discord или Google.', true);
+        return;
+      }
       const preset = event.currentTarget.value;
       if (!Object.hasOwn(sidebarBackgrounds, preset)) {
         event.currentTarget.value = 'matrix';
@@ -2854,6 +2671,21 @@
       toast('Настройки сброшены.');
     });
     byId('add-bookmark').addEventListener('click', saveCurrentBookmark);
+    byId('refresh-premium-btn').addEventListener('click', async () => {
+      if (!authToken) return;
+      try {
+        const data = await apiFetch('/api/me/refresh-premium', { method: 'POST' });
+        setUser(data.user);
+        toast(data.user.tier === 'premium' ? 'Premium активен!' : 'Роль Premium на сервере Discord не найдена.', data.user.tier !== 'premium');
+      } catch (error) {
+        toast(error.message, true);
+      }
+    });
+    byId('check-updates-btn').addEventListener('click', async () => {
+      if (electron.app && electron.app.checkForUpdates) {
+        await electron.app.checkForUpdates();
+      }
+    });
     byId('image-download-btn').addEventListener('click', downloadPreviewImage);
     byId('image-open-source-btn').addEventListener('click', () => {
       if (!activePreviewImage) return;
@@ -2866,8 +2698,30 @@
   async function initialize() {
     bindEvents();
     setUser(null);
-    try {
-      const authStatus = await apiFetch('/api/auth/status');
+    pinnedTabRecords = readPinnedTabRecords();
+    electron.auth.setBrowserAccess('guest').catch(() => {});
+
+    const initialState = await electron.tabs.getState();
+    for (const tab of initialState.tabs) {
+      sessions.set(tab.id, tab);
+      tabKeys.set(tab.id, makeTabKey());
+    }
+    activeSessionId = initialState.activeTabId;
+    const activeInitialTab = initialState.tabs.find((tab) => tab.id === activeSessionId);
+    if (activeInitialTab) {
+      applyTabUpdate(activeInitialTab);
+      if (normalizeHttpUrl(activeInitialTab.url)) {
+        hudTabs.delete(activeInitialTab.id);
+        byId('terminal-url').value = activeInitialTab.url;
+        setHud(false);
+      } else {
+        hudTabs.add(activeInitialTab.id);
+        renderHUDHome(activeSessionId);
+      }
+    }
+    scheduleRenderSessions();
+
+    apiFetch('/api/auth/status').then((authStatus) => {
       const discordButton = byId('login-discord');
       const googleButton = byId('login-google');
       const status = byId('oauth-status');
@@ -2879,9 +2733,10 @@
           !authStatus.google ? 'Google OAuth не настроен.' : ''
         ].filter(Boolean).join(' ');
       }
-    } catch (error) {
+    }).catch((error) => {
       console.warn('Could not load OAuth status:', error);
-    }
+    });
+
     try {
       authToken = await electron.auth.getToken();
       const oldToken = localStorage.getItem('faronToken');
@@ -2891,14 +2746,22 @@
       }
       localStorage.removeItem('faronToken');
     } catch (error) {
-      toast(`Не удалось восстановить безопасный вход: ${error.message
-}`, true);
+      toast(`Не удалось восстановить безопасный вход: ${error.message}`, true);
       authToken = null;
     }
 
     if (authToken) {
       try {
-        const data = await apiFetch('/api/me');
+        let data;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            data = await apiFetch('/api/me');
+            break;
+          } catch (retryError) {
+            if (retryError.status === 401 || retryError.status === 403 || attempt === 2) throw retryError;
+            await new Promise((r) => setTimeout(r, 250));
+          }
+        }
         browserAccessEnabled = await electron.auth.setBrowserAccess(authToken);
         setUser(data.user);
       } catch (error) {
@@ -2914,8 +2777,7 @@
           try {
             await electron.auth.clearToken();
           } catch (clearError) {
-            toast(`Не удалось очистить сохранённый токен: ${clearError.message
-}`, true);
+            toast(`Не удалось очистить сохранённый токен: ${clearError.message}`, true);
           }
           localStorage.removeItem('faronToken');
         } else {
@@ -2926,33 +2788,33 @@
       }
       startAccountStatusPolling();
     } else {
-      browserAccessEnabled = false;
-      await electron.auth.setBrowserAccess(null);
+      browserAccessEnabled = await electron.auth.setBrowserAccess('guest');
     }
-    pinnedTabRecords = readPinnedTabRecords();
-    const initialState = await electron.tabs.getState();
-    const state = browserAccessEnabled ? await restoreStartupTabs(initialState) : initialState;
-    activeSessionId = state.activeTabId;
-    const activeTab = state.tabs.find((tab) => tab.id === activeSessionId);
-    if (activeTab) {
-      applyTabUpdate(activeTab);
-      if (normalizeHttpUrl(activeTab.url)) {
-        hudTabs.delete(activeTab.id);
-        byId('terminal-url').value = activeTab.url;
-        setHud(false);
-      } else {
-        hudTabs.add(activeTab.id);
+
+    if (browserAccessEnabled) {
+      const state = await restoreStartupTabs(initialState);
+      activeSessionId = state.activeTabId;
+      const activeTab = state.tabs.find((tab) => tab.id === activeSessionId);
+      if (activeTab) {
+        applyTabUpdate(activeTab);
+        if (normalizeHttpUrl(activeTab.url)) {
+          hudTabs.delete(activeTab.id);
+          byId('terminal-url').value = activeTab.url;
+          setHud(false);
+        } else {
+          hudTabs.add(activeTab.id);
+        }
       }
-    }
-    scheduleRenderSessions();
-    if (activeSessionId && hudTabs.has(activeSessionId)) {
-      if (searchPages.has(activeSessionId)) {
-        const searchState = searchPages.get(activeSessionId);
-        renderSearchResults(activeSessionId, searchState.query, searchState.results, searchState.provider, searchState.mode);
-      } else if (restoredSearchQueries.has(activeSessionId)) {
-        restoreSearchIfNeeded(activeSessionId);
-      } else {
-        renderHUDHome(activeSessionId);
+      scheduleRenderSessions();
+      if (activeSessionId && hudTabs.has(activeSessionId)) {
+        if (searchPages.has(activeSessionId)) {
+          const searchState = searchPages.get(activeSessionId);
+          renderSearchResults(activeSessionId, searchState.query, searchState.results, searchState.provider, searchState.mode);
+        } else if (restoredSearchQueries.has(activeSessionId)) {
+          restoreSearchIfNeeded(activeSessionId);
+        } else {
+          renderHUDHome(activeSessionId);
+        }
       }
     }
     restoringStartup = false;

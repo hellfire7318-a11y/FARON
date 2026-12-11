@@ -10,6 +10,7 @@ function subscribe(channel, callback) {
 const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 
 contextBridge.exposeInMainWorld('electron', {
+  apiBase: ipcRenderer.sendSync('app-api-base-sync'),
   auth: {
     getToken: () => invoke('auth-token-get'),
     saveToken: (token) => invoke('auth-token-set', token),
@@ -39,8 +40,6 @@ contextBridge.exposeInMainWorld('electron', {
     reload: (id) => invoke('tabs-reload', id),
     setHudState: (active) => invoke('tabs-hud', Boolean(active)),
     setVisible: (visible) => invoke('tabs-visible', Boolean(visible)),
-    // FIX(sidebar): сообщает main-процессу, что боковая панель скрыта/показана.
-    // Main пересчитывает границы WebContentsView, чтобы страница заняла место панели.
     setSidebarCollapsed: (collapsed) => invoke('tabs-sidebar-collapsed', Boolean(collapsed)),
     onCreated: (callback) => subscribe('tab-created', callback),
     onUpdated: (callback) => subscribe('tab-updated', callback),
@@ -60,5 +59,9 @@ contextBridge.exposeInMainWorld('electron', {
     openFile: (filePath) => invoke('downloads-open-file', filePath),
     cancel: (downloadId) => invoke('downloads-cancel', downloadId)
   },
+  app: {
+    getVersion: () => invoke('app-version'),
+    checkForUpdates: (autoInstall = false) => invoke('app-check-updates', Boolean(autoInstall))
+  },
   onServerError: (callback) => subscribe('server-error', callback)
-});
+});

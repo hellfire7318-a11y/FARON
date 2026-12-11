@@ -24,6 +24,8 @@ app.commandLine.appendSwitch('max-connections-per-host', '20');
 app.commandLine.appendSwitch('enable-features', 'NetworkService');
 app.commandLine.appendSwitch('force-fieldtrials', 'NetworkService/Enabled');
 
+const REMOTE_API_URL = (process.env.FARON_API_URL || '').trim().replace(/\/+$/, '');
+const API_BASE = REMOTE_API_URL || 'http://127.0.0.1:3000';
 let mainWindow;
 let tabManager;
 let apiServer;
@@ -86,6 +88,98 @@ function reportServerError(error) {
   };
   if (mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', notify);
   else notify();
+}
+
+
+function compareSemver(left, right) {
+  const a = String(left || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const b = String(right || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i += 1) {
+    if ((a[i] || 0) > (b[i] || 0)) return 1;
+    if ((a[i] || 0) < (b[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+async function checkForGitHubUpdates(manual = false, autoInstall = false) {
+  try {
+    const response = await fetch('https://api.github.com/repos/hellfire7318-a11y/FARON/releases/latest', {
+      headers: {
+        'User-Agent': 'FARON-Browser-Updater',
+        Accept: 'application/vnd.github+json'
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) {
+      if (manual) {
+        await dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          title: 'Обновления FARON Browser',
+          message: 'Пока нет опубликованных релизов на GitHub.'
+        });
+      }
+      return { updateAvailable: false };
+    }
+    const release = await response.json();
+    const latestTag = String(release.tag_name || release.name || '').trim();
+    const currentVersion = app.getVersion();
+    if (!latestTag || compareSemver(latestTag, currentVersion) <= 0) {
+      if (manual) {
+        await dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          title: 'Обновления FARON Browser',
+          message: `У вас установлена последняя версия (${currentVersion}).`
+        });
+      }
+      return { updateAvailable: false, currentVersion };
+    }
+
+    const asset = Array.isArray(release.assets)
+      ? release.assets.find((a) => /\.exe$/i.test(a.name || ''))
+      : null;
+
+    if (!autoInstall) {
+      const answer = await dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'Доступно обновление FARON Browser',
+        message: `Найдена новая версия ${latestTag} (текущая: ${currentVersion}).`,
+        detail: asset
+          ? 'Нажмите «Обновить», чтобы скачать и запустить установщик.'
+          : 'Откроется страница релиза на GitHub для скачивания.',
+        buttons: ['Обновить', 'Позже'],
+        defaultId: 0,
+        cancelId: 1
+      });
+
+      if (answer.response !== 0) return { updateAvailable: true, latestTag };
+    }
+
+    if (!asset || !asset.browser_download_url) {
+      await shell.openExternal(release.html_url || 'https://github.com/hellfire7318-a11y/FARON/releases/latest');
+      return { updateAvailable: true, latestTag };
+    }
+
+    const installerPath = path.join(app.getPath('temp'), asset.name.replace(/[/\\?%*:|"<>]/g, '_'));
+    const dlResponse = await fetch(asset.browser_download_url, {
+      headers: { 'User-Agent': 'FARON-Browser-Updater' },
+      signal: AbortSignal.timeout(120000)
+    });
+    if (!dlResponse.ok) throw new Error(`HTTP ${dlResponse.status}`);
+    const buffer = Buffer.from(await dlResponse.arrayBuffer());
+    fs.writeFileSync(installerPath, buffer);
+    await shell.openPath(installerPath);
+    app.quit();
+    return { updateAvailable: true, latestTag, installing: true };
+  } catch (error) {
+    if (manual) {
+      await dialog.showMessageBox(mainWindow, {
+        type: 'error',
+        title: 'Ошибка проверки обновлений',
+        message: error.message
+      });
+    }
+    return { updateAvailable: false, error: error.message };
+  }
 }
 
 function registerWindowHandlers() {
@@ -168,8 +262,16 @@ function registerWindowHandlers() {
     }
     return true;
   });
+  ipcMain.on('app-api-base-sync', (event) => {
+    if (!isTrustedUi(event)) { event.returnValue = 'http://127.0.0.1:3000'; return; }
+    event.returnValue = API_BASE;
+  });
   ipcMain.handle('auth-browser-access', async (event, token) => {
     if (!isTrustedUi(event)) throw new Error('Untrusted renderer IPC request.');
+    if (token === 'guest') {
+      tabManager?.setAuthenticated(true);
+      return true;
+    }
     if (token === null) {
       tabManager?.setAuthenticated(false);
       return false;
@@ -177,9 +279,8 @@ function registerWindowHandlers() {
     if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) {
       throw new Error('Некорректный токен входа.');
     }
-    const response = await fetch('http://127.0.0.1:3000/api/me', {
-      headers: { Authorization: `Bearer ${token
-}` },
+    const response = await fetch(`${API_BASE}/api/me`, {
+      headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(5000)
     });
     if (!response.ok) {
@@ -264,6 +365,14 @@ function registerWindowHandlers() {
     const error = await shell.openPath(filePath);
     if (error) throw new Error(error);
     return true;
+  });
+  ipcMain.handle('app-version', (event) => {
+    if (!isTrustedUi(event)) throw new Error('Untrusted renderer IPC request.');
+    return app.getVersion();
+  });
+  ipcMain.handle('app-check-updates', async (event, autoInstall = false) => {
+    if (!isTrustedUi(event)) throw new Error('Untrusted renderer IPC request.');
+    return checkForGitHubUpdates(!autoInstall, Boolean(autoInstall));
   });
   ipcMain.handle('downloads-cancel', (event, downloadId) => {
     if (!isTrustedUi(event)) return false;
@@ -813,10 +922,13 @@ app.whenReady().then(async () => {
   if (!process.env.FARON_DATA_DIR) {
     process.env.FARON_DATA_DIR = path.join(app.getPath('userData'), 'data');
   }
-  startApiServer()
+  (REMOTE_API_URL ? Promise.resolve(null) : startApiServer())
     .then((server) => {
       apiServer = server;
       createWindow();
+      if (app.isPackaged) {
+        setTimeout(() => { checkForGitHubUpdates(false); }, 5000);
+      }
     })
     .catch((error) => {
       console.error('FARON API server failed:', error);

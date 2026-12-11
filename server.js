@@ -12,8 +12,16 @@ if (process.versions.electron) {
 }
 
 function httpFetch(url, options) {
+  const target = String(url);
+  if (target.startsWith('https://discord.com/')) {
+    return fetch(target, options).catch(() =>
+      electronNet && typeof electronNet.fetch === 'function'
+        ? electronNet.fetch(target, options)
+        : Promise.reject(new Error('Discord fetch failed'))
+    );
+  }
   if (electronNet && typeof electronNet.fetch === 'function') {
-    return electronNet.fetch(String(url), options);
+    return electronNet.fetch(target, options);
   }
   return fetch(url, options);
 }
@@ -39,7 +47,7 @@ const {
 } = require('./storage');
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = '127.0.0.1';
+const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const DATA_DIRECTORY = getDefaultDataDirectory();
 const STORE_PATH = path.join(DATA_DIRECTORY, 'faron-store.json');
 const LEGACY_STORE_PATHS = [
@@ -148,7 +156,14 @@ const supportTickets = new Map((Array.isArray(storedData.supportTickets) ? store
     escalatedBy: typeof record.escalatedBy === 'string' ? record.escalatedBy : null,
     sessionStartedAt: typeof record.sessionStartedAt === 'string' ? record.sessionStartedAt : null
   }]));
-const tokenLifetimeMs = 30 * 24 * 60 * 60 * 1000;
+const premiumKeys = (Array.isArray(storedData.premiumKeys) ? storedData.premiumKeys : [])
+  .filter((k) => k && typeof k.code === 'string')
+  .slice(-500);
+const redeemedKeys = new Set(Array.isArray(storedData.redeemedKeys) ? storedData.redeemedKeys : []);
+let forceUpdatePayload = storedData.forceUpdatePayload && typeof storedData.forceUpdatePayload === 'object'
+  ? storedData.forceUpdatePayload
+  : { at: Number(storedData.forceUpdateAt) || 0, title: 'Доступно обновление — рекомендуем скачать', description: '', imageUrl: '' };
+const tokenLifetimeMs = 10 * 365 * 24 * 60 * 60 * 1000;
 
 function getTicket(userId) {
   return supportTickets.get(String(userId)) || {
@@ -170,6 +185,9 @@ function persistStore() {
     )),
     sessions: Array.from(accessTokens.entries())
       .filter(([, record]) => record.expiresAt > Date.now()),
+    premiumKeys: premiumKeys.slice(-500),
+    redeemedKeys: Array.from(redeemedKeys).slice(-1000),
+    forceUpdatePayload,
     schemaVersion: 1,
     legacyMigrated: storedData.legacyMigrated === true
   };
@@ -198,6 +216,45 @@ const googleClient = new OAuth2Client(
   GOOGLE_CLIENT_SECRET,
   GOOGLE_CALLBACK_URL
 );
+
+function getKeySigningSecret() {
+  return getConfiguredEnv('KEY_SIGNING_SECRET') || SESSION_SECRET;
+}
+
+function generateSignedPremiumKey() {
+  const id = crypto.randomBytes(4).toString('hex').toUpperCase();
+  const sig = crypto.createHmac('sha256', getKeySigningSecret()).update(id).digest('hex').slice(0, 8).toUpperCase();
+  return `FARON-${id}-${sig}`;
+}
+
+function isValidSignedKeyFormat(code) {
+  const match = /^FARON-([A-F0-9]{8})-([A-F0-9]{8})$/.exec(String(code || '').trim().toUpperCase());
+  if (!match) return false;
+  const expected = crypto.createHmac('sha256', getKeySigningSecret()).update(match[1]).digest('hex').slice(0, 8).toUpperCase();
+  return match[2] === expected;
+}
+
+async function isDiscordUserInGuild(discordUserId) {
+  const botToken = getConfiguredEnv('DISCORD_BOT_TOKEN');
+  const guildId = getConfiguredEnv('DISCORD_GUILD_ID') || '1556304495351169175';
+  if (!botToken) return true;
+  try {
+    const response = await httpFetch(
+      `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(discordUserId)}`,
+      {
+        headers: {
+          Authorization: `Bot ${botToken}`,
+          'User-Agent': 'DiscordBot (https://github.com/hellfire7318-a11y/FARON, 1.0)'
+        },
+        signal: AbortSignal.timeout(4000)
+      }
+    );
+    if (response.status === 404) return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 function findOrCreateUser(profile, provider) {
   const id = String(profile.id);
@@ -237,8 +294,13 @@ if (DISCORD_CLIENT_ID && DISCORD_CLIENT_SECRET) {
     clientSecret: DISCORD_CLIENT_SECRET,
     callbackURL: DISCORD_CALLBACK_URL,
     scope: ['identify']
-  }, (_accessToken, _refreshToken, profile, done) => {
+  }, async (_accessToken, _refreshToken, profile, done) => {
     try {
+      const inGuild = await isDiscordUserInGuild(String(profile.id));
+      if (!inGuild) {
+        done(null, false, { message: 'Для входа в FARON Browser нужно сначала зайти на наш Discord-сервер.' });
+        return;
+      }
       done(null, findOrCreateUser(profile, 'discord'));
     } catch (error) {
       done(error);
@@ -284,25 +346,28 @@ const supportLimiter = rateLimit({
 });
 
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
+const isRemoteHosted = Boolean(process.env.PORT || process.env.PUBLIC_URL || HOST !== '127.0.0.1');
 const allowedOrigins = new Set([
   'null',
-  `http://${HOST
-}:${PORT
-}`,
-  `http://localhost:${PORT
-}`
+  'file://',
+  `http://${HOST}:${PORT}`,
+  `http://127.0.0.1:${PORT}`,
+  `http://localhost:${PORT}`
 ]);
+if (process.env.PUBLIC_URL) {
+  allowedOrigins.add(process.env.PUBLIC_URL.trim().replace(/\/+$/, ''));
+}
 app.use((req, res, next) => {
-  const host = (req.get('host') || '').toLowerCase();
-  const localPort = Number(req.socket.localPort) || PORT;
-  const isAllowedHost = host === HOST || host === 'localhost' ||
-    host === `${HOST
-}:${localPort
-}` || host === `localhost:${localPort
-}`;
-  if (!isAllowedHost) {
-    res.status(421).json({ error: 'Неверный адрес локального API.' });
-    return;
+  if (!isRemoteHosted) {
+    const host = (req.get('host') || '').toLowerCase();
+    const localPort = Number(req.socket.localPort) || PORT;
+    const isAllowedHost = host === HOST || host === 'localhost' ||
+      host === `${HOST}:${localPort}` || host === `localhost:${localPort}`;
+    if (!isAllowedHost) {
+      res.status(421).json({ error: 'Неверный адрес локального API.' });
+      return;
+    }
   }
   res.set({
     'X-Content-Type-Options': 'nosniff',
@@ -323,10 +388,10 @@ app.use(cors({
     callback(null, !origin || allowedOrigins.has(origin));
   },
   credentials: false,
-  methods: ['GET', 'POST', 'OPTIONS'],
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
-app.use(express.json({ limit: '128kb' }));
+app.use(express.json({ limit: '1mb' }));
 app.use(session({
   name: 'faron.sid',
   secret: SESSION_SECRET,
@@ -399,6 +464,25 @@ function supportUser(req, res, next) {
   authenticateUser(req, res, next, true);
 }
 
+function optionalAuthUser(req, res, next) {
+  const header = req.headers.authorization || '';
+  if (header.startsWith('Bearer ')) {
+    const user = getTokenUser(header.slice(7).trim());
+    if (user) {
+      req.faronUser = user;
+      next();
+      return;
+    }
+  }
+  if (req.isAuthenticated && req.isAuthenticated() && req.user) {
+    req.faronUser = req.user;
+    next();
+    return;
+  }
+  req.faronUser = null;
+  next();
+}
+
 function getTokenUser(token) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) return null;
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
@@ -409,6 +493,7 @@ function getTokenUser(token) {
     persistStore();
     return null;
   }
+  record.expiresAt = Date.now() + tokenLifetimeMs;
   return users.get(record.userId) || null;
 }
 
@@ -506,11 +591,13 @@ function getAiLimit(user) {
 }
 
 function hasPremiumRole(member, roleId) {
-  return Boolean(member && Array.isArray(member.roles) && member.roles.includes(roleId));
+  const target = String(roleId || '').trim();
+  return Boolean(target && member && Array.isArray(member.roles) && member.roles.some((r) => String(r).trim() === target));
 }
 
 function hasSupportRole(member, roleId) {
-  return Boolean(member && Array.isArray(member.roles) && member.roles.includes(roleId));
+  const target = String(roleId || '').trim();
+  return Boolean(target && member && Array.isArray(member.roles) && member.roles.some((r) => String(r).trim() === target));
 }
 
 function prioritizeSearchResultsByLanguage(results, query) {
@@ -690,48 +777,145 @@ function sanitizeSearchResults(results) {
   return cleaned.slice(0, 20);
 }
 
+async function applyDiscordModeration(userId, action, options = {}) {
+  const botToken = getConfiguredEnv('DISCORD_BOT_TOKEN');
+  const guildId = getConfiguredEnv('DISCORD_GUILD_ID') || '1556304495351169175';
+  const premiumRoleId = getConfiguredEnv('DISCORD_PREMIUM_ROLE_ID') || '1570643066816176251';
+  if (!botToken || !/^\d{1,32}$/.test(String(userId || ''))) return;
+
+  const headers = {
+    Authorization: `Bot ${botToken}`,
+    'User-Agent': 'DiscordBot (https://github.com/hellfire7318-a11y/FARON, 1.0)',
+    'Content-Type': 'application/json'
+  };
+
+  try {
+    if (action === 'ban') {
+      await httpFetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/bans/${encodeURIComponent(userId)}`,
+        {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ delete_message_seconds: 0 }),
+          signal: AbortSignal.timeout(10000)
+        }
+      );
+    } else if (action === 'unban') {
+      await httpFetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/bans/${encodeURIComponent(userId)}`,
+        { method: 'DELETE', headers, signal: AbortSignal.timeout(10000) }
+      );
+    } else if (action === 'mute') {
+      const until = options.mutedUntil || null;
+      await httpFetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(userId)}`,
+        {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ communication_disabled_until: until }),
+          signal: AbortSignal.timeout(10000)
+        }
+      );
+    } else if (action === 'grant-premium') {
+      await httpFetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(userId)}/roles/${encodeURIComponent(premiumRoleId)}`,
+        { method: 'PUT', headers, signal: AbortSignal.timeout(10000) }
+      );
+    } else if (action === 'revoke-premium') {
+      await httpFetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(userId)}/roles/${encodeURIComponent(premiumRoleId)}`,
+        { method: 'DELETE', headers, signal: AbortSignal.timeout(10000) }
+      );
+    }
+  } catch (error) {
+    console.warn(`Could not sync Discord moderation (${action}) for ${userId}: ${error.message}`);
+  }
+}
+
 async function syncDiscordBoost(user, force = false) {
   const botToken = getConfiguredEnv('DISCORD_BOT_TOKEN');
   const guildId = getConfiguredEnv('DISCORD_GUILD_ID') || '1556304495351169175';
   const premiumRoleId = getConfiguredEnv('DISCORD_PREMIUM_ROLE_ID') || '1570643066816176251';
+  const supportRoleId = getConfiguredEnv('DISCORD_SUPPORT_ROLE_ID') || DISCORD_SUPPORT_ROLE_ID;
   const now = Date.now();
   if (user.provider !== 'discord') return;
   if (!botToken) {
     user.discordPremiumSync = 'not-configured';
     return;
   }
-  if (!force && user.boostCheckedAt && now - user.boostCheckedAt < 60 * 1000) return;
+  if (!force && user.boostCheckedAt && now - user.boostCheckedAt < 15 * 1000) return;
 
   user.boostCheckedAt = now;
+  const headers = {
+    Authorization: `Bot ${botToken}`,
+    'User-Agent': 'DiscordBot (https://github.com/hellfire7318-a11y/FARON, 1.0)'
+  };
+
   try {
-    const response = await httpFetch(
-      `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)
-}/members/${encodeURIComponent(user.id)
-}`,
-      { headers: { Authorization: `Bot ${botToken
-}` }, signal: AbortSignal.timeout(12000) }
-    );
-    if (response.status === 404) {
+    const [memberRes, banRes] = await Promise.all([
+      httpFetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(user.id)}`,
+        { headers, signal: AbortSignal.timeout(12000) }
+      ),
+      httpFetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/bans/${encodeURIComponent(user.id)}`,
+        { headers, signal: AbortSignal.timeout(12000) }
+      ).catch(() => null)
+    ]);
+
+    if (banRes && banRes.ok) {
+      const banData = await banRes.json().catch(() => ({}));
+      user.status = 'banned';
+      user.banSource = 'discord';
+      user.banReason = (banData.reason || 'Блокировка на сервере Discord.').slice(0, 300);
+      user.bannedUntil = null;
+    } else if (banRes && banRes.status === 404 && user.banSource === 'discord') {
+      user.status = 'active';
+      user.banSource = null;
+      user.banReason = '';
+      user.bannedUntil = null;
+    }
+
+    if (memberRes.status === 404) {
       user.boosting = false;
       user.premiumRole = false;
       user.supportRole = false;
       user.discordPremiumSync = 'not-in-guild';
-    } else if (response.ok) {
-      const member = await response.json();
+      user.status = 'banned';
+      user.banSource = 'discord-guild';
+      user.banReason = 'Вы не состоите на Discord-сервере FARON. Зайдите на сервер для доступа.';
+      user.bannedUntil = null;
+    } else if (memberRes.ok) {
+      if (user.banSource === 'discord-guild') {
+        user.status = 'active';
+        user.banSource = null;
+        user.banReason = '';
+        user.bannedUntil = null;
+      }
+      const member = await memberRes.json();
       user.boosting = Boolean(member.premium_since);
       user.premiumRole = hasPremiumRole(member, premiumRoleId);
-      user.supportRole = hasSupportRole(member, DISCORD_SUPPORT_ROLE_ID);
+      user.supportRole = hasSupportRole(member, supportRoleId);
       user.discordPremiumSync = user.premiumRole || user.boosting ? 'active' : 'role-missing';
+
+      const timeoutUntil = member.communication_disabled_until;
+      if (timeoutUntil && Date.parse(timeoutUntil) > Date.now()) {
+        user.mutedUntil = timeoutUntil;
+        user.muteSource = 'discord';
+        user.muteReason = 'Тайм-аут на сервере Discord.';
+      } else if (user.muteSource === 'discord') {
+        user.mutedUntil = null;
+        user.muteSource = null;
+        user.muteReason = '';
+      }
     } else {
-      throw new Error(`Discord returned HTTP ${response.status
-}`);
+      const errText = await memberRes.text().catch(() => '');
+      throw new Error(`Discord HTTP ${memberRes.status}: ${errText.slice(0, 160)}`);
     }
   } catch (error) {
-    user.boostCheckedAt = now - 45 * 1000;
+    user.boostCheckedAt = now - 10 * 1000;
     user.discordPremiumSync = 'error';
-    console.warn(`Could not verify Discord boost status for ${user.id
-}: ${error.message
-}`);
+    console.warn(`Could not verify Discord status for ${user.id}: ${error.message}`);
     return;
   }
   persistStore();
@@ -807,7 +991,7 @@ app.get('/api/auth/discord/callback', (req, res, next) => {
       console.error('Discord OAuth callback failed:', error || info || 'No Discord user profile');
       oauthPopup(res, {
         type: 'faron-auth-error',
-        error: 'Не удалось войти через Discord. Проверьте Client ID, Client Secret и callback URL приложения.'
+        error: (info && info.message) || 'Не удалось войти через Discord. Проверьте Client ID, Client Secret и callback URL приложения.'
       });
       return;
     }
@@ -896,9 +1080,14 @@ app.get('/api/auth/failure', (_req, res) => {
   oauthPopup(res, { type: 'faron-auth-error', error: 'OAuth провайдер отклонил вход или не вернул профиль пользователя.' });
 });
 
-app.get('/api/me', authUser, async (req, res, next) => {
+app.get('/api/me', authUser, (req, res) => {
+  syncDiscordBoost(req.faronUser).catch(() => {});
+  res.json({ user: publicUser(req.faronUser), forceUpdate: forceUpdatePayload });
+});
+
+app.post('/api/me/refresh-premium', authUser, async (req, res, next) => {
   try {
-    await syncDiscordBoost(req.faronUser);
+    await syncDiscordBoost(req.faronUser, true);
     res.json({ user: publicUser(req.faronUser) });
   } catch (error) {
     next(error);
@@ -919,7 +1108,7 @@ function isPrivateHost(hostname) {
   return false;
 }
 
-app.get('/api/images/proxy', searchLimiter, authUser, async (req, res) => {
+app.get('/api/images/proxy', searchLimiter, optionalAuthUser, async (req, res) => {
   const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
   let target;
   try {
@@ -970,8 +1159,8 @@ app.get('/api/images/proxy', searchLimiter, authUser, async (req, res) => {
   }
 });
 
-app.get('/api/images', searchLimiter, authUser, async (req, res) => {
-  const restriction = getAccountRestriction(req.faronUser);
+app.get('/api/images', searchLimiter, optionalAuthUser, async (req, res) => {
+  const restriction = req.faronUser ? getAccountRestriction(req.faronUser) : null;
   if (restriction) {
     res.status(403).json({
       error: restriction.type === 'banned'
@@ -1007,7 +1196,7 @@ app.get('/api/images', searchLimiter, authUser, async (req, res) => {
         : source === 'duckduckgo'
           ? host === 'duckduckgo.com' || host.endsWith('.duckduckgo.com') || host === 'bing.net' || host.endsWith('.bing.net') || host === 'bing.com' || host.endsWith('.bing.com')
           : source === 'google'
-            ? host === 'gstatic.com' || host.endsWith('.gstatic.com')
+            ? host === 'gstatic.com' || host.endsWith('.gstatic.com') || host.endsWith('.googleusercontent.com')
             : source === 'wikimedia-commons' && host === 'upload.wikimedia.org';
       return allowed ? url.href : null;
     } catch {
@@ -1052,7 +1241,7 @@ app.get('/api/images', searchLimiter, authUser, async (req, res) => {
       });
       if (!pageRes.ok) return { id: 'duckduckgo', results: [], available: false };
       const html = await pageRes.text();
-      const vqdMatch = html.match(/vqd(?:=|%3D|:\s*)["']?([0-9]+-[0-9-]+)["']?/i);
+      const vqdMatch = html.match(/vqd(?:=|%3D|:\s*)["']?([0-9]+-[0-9a-zA-Z_-]+)["']?/i);
       if (!vqdMatch) return { id: 'duckduckgo', results: [], available: false };
 
       const ddgSizeMap = { large: 'Large', medium: 'Medium', small: 'Small' };
@@ -1064,6 +1253,7 @@ app.get('/api/images', searchLimiter, authUser, async (req, res) => {
       const fetchDdgPage = async (offset) => {
         const apiUrl = new URL('https://duckduckgo.com/i.js');
         apiUrl.searchParams.set('l', 'ru-ru');
+        apiUrl.searchParams.set('kl', 'ru-ru');
         apiUrl.searchParams.set('o', 'json');
         apiUrl.searchParams.set('q', query);
         apiUrl.searchParams.set('vqd', vqdMatch[1]);
@@ -1119,6 +1309,8 @@ app.get('/api/images', searchLimiter, authUser, async (req, res) => {
         bingUrl.searchParams.set('first', String(first));
         bingUrl.searchParams.set('count', '35');
         bingUrl.searchParams.set('adlt', 'moderate');
+        bingUrl.searchParams.set('mkt', 'ru-RU');
+        bingUrl.searchParams.set('setLang', 'ru');
         if (qft) bingUrl.searchParams.set('qft', qft);
 
         const response = await httpFetch(bingUrl, {
@@ -1173,7 +1365,10 @@ app.get('/api/images', searchLimiter, authUser, async (req, res) => {
       if (tbsParts.length) googleUrl.searchParams.set('tbs', tbsParts.join(','));
 
       const response = await httpFetch(googleUrl, {
-        headers: browserHeaders,
+        headers: {
+          ...browserHeaders,
+          Cookie: 'CONSENT=YES+cb.20210720-07-p0.ru+FX+410'
+        },
         signal: AbortSignal.timeout(8000)
       });
       if (!response.ok) return { id: 'google', results: [], available: false };
@@ -1276,9 +1471,9 @@ app.get('/api/images', searchLimiter, authUser, async (req, res) => {
   };
 
   const sourceResults = await Promise.all([
+    fetchGoogleImages(),
     fetchDuckDuckGoImages(),
     fetchBingImages(),
-    fetchGoogleImages(),
     fetchWikimediaImages()
   ]);
 
@@ -1289,14 +1484,23 @@ app.get('/api/images', searchLimiter, authUser, async (req, res) => {
 
   const results = [];
   const seen = new Set();
-  const maxResults = Math.max(0, ...sourceResults.map((source) => source.results.length));
-  for (let index = 0; index < maxResults && results.length < 100; index += 1) {
-    for (const source of sourceResults) {
+  const primarySources = sourceResults.filter((source) => source.id !== 'wikimedia-commons');
+  const wikiSource = sourceResults.find((source) => source.id === 'wikimedia-commons');
+  const maxPrimary = Math.max(0, ...primarySources.map((source) => source.results.length));
+  for (let index = 0; index < maxPrimary && results.length < 100; index += 1) {
+    for (const source of primarySources) {
       const result = source.results[index];
       if (!result) continue;
-      const key = `${result.thumbnailUrl
-}|${result.pageUrl
-}`;
+      const key = `${result.thumbnailUrl}|${result.pageUrl}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push(result);
+      if (results.length >= 100) break;
+    }
+  }
+  if (results.length < 24 && wikiSource) {
+    for (const result of wikiSource.results) {
+      const key = `${result.thumbnailUrl}|${result.pageUrl}`;
       if (seen.has(key)) continue;
       seen.add(key);
       results.push(result);
@@ -1330,8 +1534,8 @@ function decodeBingTargetUrl(href) {
   }
 }
 
-app.get('/api/search', searchLimiter, authUser, async (req, res, next) => {
-  const restriction = getAccountRestriction(req.faronUser);
+app.get('/api/search', searchLimiter, optionalAuthUser, async (req, res, next) => {
+  const restriction = req.faronUser ? getAccountRestriction(req.faronUser) : null;
   if (restriction) {
     res.status(403).json({
       error: restriction.type === 'banned'
@@ -1682,16 +1886,182 @@ app.post('/api/support', supportLimiter, supportUser, (req, res) => {
   res.status(201).json({ message: 'Сообщение отправлено. Ответ появится в этом чате.', ticket: nextTicket });
 });
 
-app.get('/api/admin/users', authUser, staffOnly, (_req, res) => {
-  res.json({ users: Array.from(users.values(), (user) => ({
-    ...publicUser(user),
-    status: user.status,
-    mutedUntil: user.mutedUntil,
-    warnings: user.warnings.slice(-5),
-    customAiLimit: user.aiLimit
-  })) });
+
+app.get('/api/premium/keys', authUser, adminOnly, (_req, res) => {
+  res.json({ keys: premiumKeys.slice().reverse() });
 });
 
+app.post('/api/premium/keys', authUser, adminOnly, (req, res) => {
+  const code = generateSignedPremiumKey();
+  const record = {
+    code,
+    createdAt: new Date().toISOString(),
+    createdBy: req.faronUser.username,
+    usedBy: null,
+    usedByName: null,
+    usedAt: null
+  };
+  premiumKeys.push(record);
+  if (premiumKeys.length > 500) premiumKeys.splice(0, premiumKeys.length - 500);
+  persistStore();
+  res.status(201).json({ key: record });
+});
+
+app.delete('/api/premium/keys/:code', authUser, adminOnly, (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase();
+  const idx = premiumKeys.findIndex((k) => k.code === code);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Ключ не найден.' });
+    return;
+  }
+  premiumKeys.splice(idx, 1);
+  persistStore();
+  res.json({ ok: true });
+});
+
+app.post('/api/premium/redeem', authUser, (req, res) => {
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim().toUpperCase() : '';
+  if (!code) {
+    res.status(400).json({ error: 'Введите ключ активации.' });
+    return;
+  }
+  if (hasPremium(req.faronUser)) {
+    res.status(400).json({ error: 'У вас уже активен FARON Premium.' });
+    return;
+  }
+  const storedKey = premiumKeys.find((k) => k.code === code);
+  if (storedKey) {
+    if (storedKey.usedBy) {
+      res.status(400).json({ error: 'Этот ключ уже использован.' });
+      return;
+    }
+    storedKey.usedBy = req.faronUser.id;
+    storedKey.usedByName = req.faronUser.username;
+    storedKey.usedAt = new Date().toISOString();
+  } else if (!isValidSignedKeyFormat(code) || redeemedKeys.has(code)) {
+    res.status(400).json({ error: 'Неверный или уже использованный ключ.' });
+    return;
+  }
+  redeemedKeys.add(code);
+  req.faronUser.premiumGrantedByAdmin = true;
+  persistStore();
+  res.json({ user: publicUser(req.faronUser) });
+});
+
+app.get('/api/admin/users', authUser, staffOnly, async (_req, res) => {
+  const botToken = getConfiguredEnv('DISCORD_BOT_TOKEN');
+  const guildId = getConfiguredEnv('DISCORD_GUILD_ID') || '1556304495351169175';
+  const premiumRoleId = getConfiguredEnv('DISCORD_PREMIUM_ROLE_ID') || '1570643066816176251';
+  const supportRoleId = getConfiguredEnv('DISCORD_SUPPORT_ROLE_ID') || DISCORD_SUPPORT_ROLE_ID;
+
+  if (botToken) {
+    try {
+      let after = '0';
+      let changed = false;
+      for (let page = 0; page < 5; page += 1) {
+        const response = await httpFetch(
+          `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members?limit=1000&after=${encodeURIComponent(after)}`,
+          {
+            headers: {
+              Authorization: `Bot ${botToken}`,
+              'User-Agent': 'DiscordBot (https://github.com/hellfire7318-a11y/FARON, 1.0)'
+            },
+            signal: AbortSignal.timeout(10000)
+          }
+        );
+        if (!response.ok) break;
+        const members = await response.json();
+        if (!Array.isArray(members) || !members.length) break;
+        for (const member of members) {
+          if (!member?.user?.id) continue;
+          after = String(member.user.id);
+          if (member.user.bot) continue;
+          const id = String(member.user.id);
+          const existing = users.get(id);
+          const pRole = hasPremiumRole(member, premiumRoleId);
+          const sRole = hasSupportRole(member, supportRoleId);
+          const boost = Boolean(member.premium_since);
+          const timeoutUntil = member.communication_disabled_until && Date.parse(member.communication_disabled_until) > Date.now()
+            ? member.communication_disabled_until
+            : null;
+          if (existing) {
+            existing.premiumRole = pRole;
+            existing.supportRole = sRole;
+            existing.boosting = boost;
+            existing.discordPremiumSync = pRole || boost ? 'active' : 'role-missing';
+            if (timeoutUntil) {
+              existing.mutedUntil = timeoutUntil;
+              existing.muteSource = 'discord';
+              existing.muteReason = 'Тайм-аут на сервере Discord.';
+            } else if (existing.muteSource === 'discord') {
+              existing.mutedUntil = null;
+              existing.muteSource = null;
+              existing.muteReason = '';
+            }
+            changed = true;
+          } else {
+            users.set(id, {
+              id,
+              provider: 'discord',
+              username: String(member.nick || member.user.global_name || member.user.username || 'User').slice(0, 40),
+              avatar: member.user.avatar ? `https://cdn.discordapp.com/avatars/${id}/${member.user.avatar}.png` : '',
+              status: 'active',
+              banReason: '',
+              bannedUntil: null,
+              roleOverride: null,
+              warnings: [],
+              mutedUntil: timeoutUntil,
+              muteSource: timeoutUntil ? 'discord' : null,
+              muteReason: timeoutUntil ? 'Тайм-аут на сервере Discord.' : '',
+              premiumGrantedByAdmin: false,
+              premiumRole: pRole,
+              supportRole: sRole,
+              boosting: boost,
+              discordPremiumSync: pRole || boost ? 'active' : 'role-missing',
+              aiLimit: null
+            });
+            changed = true;
+          }
+        }
+        if (members.length < 1000) break;
+      }
+      if (changed) persistStore();
+    } catch (error) {
+      console.warn(`Could not sync Discord members: ${error.message}`);
+    }
+  }
+
+  res.json({
+    forceUpdate: forceUpdatePayload,
+    users: Array.from(users.values(), (user) => ({
+      ...publicUser(user),
+      status: user.status,
+      mutedUntil: user.mutedUntil,
+      warnings: user.warnings.slice(-5),
+      customAiLimit: user.aiLimit
+    }))
+  });
+});
+
+app.post('/api/admin/broadcast-update', authUser, adminOnly, (req, res) => {
+  const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : '';
+  const rawDesc = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 1000) : '';
+  const rawImage = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
+  let safeImage = '';
+  if (/^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(rawImage) && rawImage.length <= 750000) {
+    safeImage = rawImage;
+  } else if (/^https:\/\//i.test(rawImage) && rawImage.length <= 500) {
+    safeImage = rawImage;
+  }
+  forceUpdatePayload = {
+    at: Date.now(),
+    title: rawTitle || 'Доступно обновление — рекомендуем скачать',
+    description: rawDesc,
+    imageUrl: safeImage
+  };
+  persistStore();
+  res.json({ ok: true, forceUpdate: forceUpdatePayload });
+});
 app.get('/api/support/inbox', authUser, supportStaffOnly, (_req, res) => {
   const threads = new Map();
   for (const message of supportMessages) {
@@ -1886,6 +2256,9 @@ app.post('/api/admin/moderate', authUser, staffOnly, (req, res) => {
     return;
   }
   persistStore();
+  if (target.provider === 'discord' && ['ban', 'unban', 'mute', 'grant-premium', 'revoke-premium'].includes(action)) {
+    applyDiscordModeration(target.id, action, { mutedUntil: target.mutedUntil });
+  }
   res.json({ user: publicUser(target), action, reason: note });
 });
 
