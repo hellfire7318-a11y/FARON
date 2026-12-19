@@ -1121,6 +1121,32 @@
     .settings-side-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .settings-side-row .side-button { justify-content: center; padding-inline: 8px; }
     @media (max-width: 720px) { .settings-side-row { grid-template-columns: 1fr; } }
+
+    .admin-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+    .admin-kpi{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);text-align:center}
+    .admin-kpi-val{font-size:19px;font-weight:700;color:#fff;line-height:1.1}
+    .admin-kpi-val.on{color:#00ffaa}
+    .admin-kpi-lbl{font-size:11px;color:var(--muted);margin-top:3px}
+    .admin-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+    .admin-search{flex:1;min-width:160px;padding:7px 11px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:#fff;font-size:12.5px}
+    .admin-filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+    .admin-chip{padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.025);color:var(--muted);font-size:11.5px;cursor:pointer;transition:.16s}
+    .admin-chip.active{color:#eafff5;border-color:#00ffaa;background:rgba(0,255,170,.12)}
+    .admin-list{display:flex;flex-direction:column;gap:7px;max-height:360px;overflow:auto}
+    .admin-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.025)}
+    .admin-row-left{display:flex;align-items:center;gap:10px;min-width:0}
+    .admin-avatar{width:34px;height:34px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:#d1fae5;flex-shrink:0}
+    .admin-name{font-weight:600;font-size:13px;color:#fff;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .admin-dot{width:8px;height:8px;border-radius:50%;background:#6b7280;display:inline-block;flex-shrink:0}
+    .admin-dot.on{background:#00ffaa;box-shadow:0 0 8px rgba(0,255,170,.85)}
+    .admin-meta{font-size:11px;color:var(--muted);margin-top:2px}
+    .admin-badge{font-size:10.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+    .admin-badge.prem{border-color:rgba(250,204,21,.5);color:#fde68a;background:rgba(250,204,21,.1)}
+    .admin-badge.ban{border-color:rgba(248,113,113,.5);color:#fecaca;background:rgba(248,113,113,.12)}
+    .admin-badge.on{border-color:rgba(0,255,170,.5);color:#7effd4;background:rgba(0,255,170,.1)}
+    .admin-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
+    .admin-actions button{padding:5px 8px;font-size:11px;border-radius:8px}
+    .admin-hint{font-size:11px;color:var(--muted);margin-top:10px}
   </style>
 </head>
 <body>
@@ -1143,6 +1169,7 @@
     <div class="sidebar-bottom">
       <button id="open-winter-event" class="side-button event-side-btn"><span>❄ <span class="label">Зимний ивент</span></span><span id="event-cookie-badge" class="event-cookie-pill">0 🍪</span></button>
       <button id="open-profile" class="side-button">◎ <span class="label">Профиль</span></button>
+      <button id="open-admin-panel" class="side-button" hidden>⛨ <span class="label">Админ-панель</span></button>
       <button id="open-customization" class="side-button">◈ <span class="label">Кастомизация</span></button>
       <button id="open-settings" class="side-button">⚙ <span class="label">Настройки</span></button>
       <div id="user-chip" class="user-chip"><span>Гость</span></div>
@@ -1221,6 +1248,16 @@
           <button id="winter-enable-all" class="primary-button">Включить всё зимнее</button>
           <button id="winter-disable-all">Выключить зимние эффекты</button>
         </div>
+      </section>
+      <section class="settings-section">
+        <h3>ПРОТОКОЛ БЛОКИРОВЩИКА РЕКЛАМЫ</h3>
+        <label for="adblock-protocol-select">Режим фильтрации</label>
+        <select id="adblock-protocol-select">
+          <option value="soft">1. Мягкий — только домены</option>
+          <option value="strict">2. Жёсткий — домены + path + косметика</option>
+          <option value="antispy">3. ANTISPY — физический блок + невидимка</option>
+        </select>
+        <p id="adblock-protocol-desc" style="margin-top:8px;color:var(--muted);font-size:11px;"></p>
       </section>
       <section class="settings-section">
         <h3>ПОИСК И ИНТЕРФЕЙС</h3>
@@ -1382,6 +1419,31 @@
     </div>
   </section></div>
 
+
+  <div id="admin-panel-modal" class="modal-backdrop"><section class="modal" style="max-width:740px;width:94vw">
+    <header class="modal-header"><h2>АДМИН-ПАНЕЛЬ // ПОЛЬЗОВАТЕЛИ FARON</h2><button class="modal-close" data-close="admin-panel-modal">×</button></header>
+    <div class="modal-body">
+      <div class="admin-kpis">
+        <div class="admin-kpi"><div id="adm-kpi-online" class="admin-kpi-val on">0</div><div class="admin-kpi-lbl">Онлайн всего</div></div>
+        <div class="admin-kpi"><div id="adm-kpi-users" class="admin-kpi-val">0</div><div class="admin-kpi-lbl">Аккаунтов</div></div>
+        <div class="admin-kpi"><div id="adm-kpi-guests" class="admin-kpi-val">0</div><div class="admin-kpi-lbl">Гостей онлайн</div></div>
+        <div class="admin-kpi"><div id="adm-kpi-prem" class="admin-kpi-val">0</div><div class="admin-kpi-lbl">Premium</div></div>
+      </div>
+      <div class="admin-toolbar">
+        <input id="adm-search" class="admin-search" type="text" placeholder="Поиск по нику, ID или роли...">
+        <button id="adm-refresh" type="button" class="primary-button" style="padding:7px 14px;font-size:12px">Обновить</button>
+      </div>
+      <div class="admin-filters">
+        <button type="button" class="admin-chip active" data-adm-filter="all">Все</button>
+        <button type="button" class="admin-chip" data-adm-filter="online">Онлайн</button>
+        <button type="button" class="admin-chip" data-adm-filter="guests">Гости</button>
+        <button type="button" class="admin-chip" data-adm-filter="premium">Premium</button>
+        <button type="button" class="admin-chip" data-adm-filter="banned">Забаненные</button>
+      </div>
+      <div id="adm-list" class="admin-list"></div>
+      <div class="admin-hint">Показываются все аккаунты и активные гостевые сессии FARON (без истории сайтов и личных запросов). Автообновление каждые 15 сек.</div>
+    </div>
+  </section></div>
   <div id="profile-modal" class="modal-backdrop"><section class="modal">
     <header class="modal-header"><h2>ПРОФИЛЬ</h2><button class="modal-close" data-close="profile-modal">×</button></header>
     <div id="profile-content" class="modal-body"></div>

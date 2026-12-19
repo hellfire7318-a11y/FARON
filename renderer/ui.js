@@ -3794,6 +3794,28 @@
       refreshHomeIfVisible();
       toast('Таймер сброшен на Новый год.');
     });
+    const adblockSelect = byId('adblock-protocol-select');
+    const adblockDesc = byId('adblock-protocol-desc');
+    const syncAdblockProtocol = (state) => {
+      if (!adblockSelect || !state) return;
+      if (state.protocol) adblockSelect.value = state.protocol;
+      const list = Array.isArray(state.protocols) ? state.protocols : [];
+      const current = list.find((p) => p.id === adblockSelect.value);
+      if (adblockDesc) adblockDesc.textContent = current ? current.desc : '';
+    };
+    if (adblockSelect && electron.adblock && electron.adblock.getState) {
+      electron.adblock.getState(activeSessionId || null).then(syncAdblockProtocol).catch(() => {});
+      adblockSelect.addEventListener('change', async () => {
+        try {
+          const res = await electron.adblock.setProtocol(adblockSelect.value);
+          syncAdblockProtocol(res);
+          const found = Array.isArray(res.protocols) ? res.protocols.find((p) => p.id === res.protocol) : null;
+          toast(`Протокол AdBlock: ${found ? found.name : res.protocol}`);
+        } catch (err) {
+          toast(err.message || 'Не удалось сменить протокол AdBlock.', true);
+        }
+      });
+    }
     byId('winter-disable-all')?.addEventListener('click', () => {
       for (const key of Object.keys(winterKeys)) setWinterEnabled(key, false);
       applyWinterSettings();
@@ -4443,6 +4465,269 @@
     restoringStartup = false;
     saveLastSession();
   }
+
+
+  let admFilter = 'all';
+  let admLastData = { stats: {}, users: [], guests: [] };
+  let admRefreshTimer = null;
+  let presenceAppVersion = '';
+
+  function getGuestPresenceId() {
+    try {
+      let id = localStorage.getItem('faronGuestId');
+      if (!id || id.length < 8) {
+        id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+        localStorage.setItem('faronGuestId', id);
+      }
+      return id;
+    } catch {
+      return 'anon-' + Math.random().toString(36).slice(2, 8);
+    }
+  }
+
+  function isFaronAdmin() {
+    return Boolean(currentUser && (currentUser.role === 'owner' || currentUser.role === 'admin'));
+  }
+
+  function syncAdminButtonVisibility() {
+    const btn = byId('open-admin-panel');
+    if (btn) btn.hidden = !isFaronAdmin();
+  }
+
+  function formatPresenceDuration(sec) {
+    const total = Math.max(0, Math.floor(sec || 0));
+    const h = String(Math.floor(total / 3600)).padStart(2, '0');
+    const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+    const s = String(total % 60).padStart(2, '0');
+    return `${h}:${m}:${s}`;
+  }
+
+  function formatLastSeen(ts) {
+    if (!ts) return 'давно';
+    const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diff < 60) return 'только что';
+    if (diff < 3600) return `${Math.floor(diff / 60)} мин. назад`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)} ч. назад`;
+    return new Date(ts).toLocaleDateString('ru-RU');
+  }
+
+  async function sendPresencePing() {
+    try {
+      if (!presenceAppVersion && electron?.app?.getVersion) {
+        presenceAppVersion = await electron.app.getVersion().catch(() => '');
+      }
+      const platform = navigator.platform || '';
+      const payload = authToken
+        ? { appVersion: presenceAppVersion, platform }
+        : { guestId: getGuestPresenceId(), appVersion: presenceAppVersion, platform };
+      await apiFetch('/api/presence/ping', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+    } catch {}
+    syncAdminButtonVisibility();
+  }
+
+  function renderAdminOverview() {
+    const list = byId('adm-list');
+    if (!list) return;
+    const stats = admLastData.stats || {};
+    const setKpi = (id, v) => { const el = byId(id); if (el) el.textContent = String(v || 0); };
+    setKpi('adm-kpi-online', stats.totalOnline);
+    setKpi('adm-kpi-users', stats.totalUsers);
+    setKpi('adm-kpi-guests', stats.onlineGuests);
+    setKpi('adm-kpi-prem', stats.premiumCount);
+
+    const query = (byId('adm-search')?.value || '').trim().toLowerCase();
+    list.replaceChildren();
+
+    const showGuests = admFilter === 'guests' || admFilter === 'all' || admFilter === 'online';
+    const showUsers = admFilter !== 'guests';
+
+    if (showUsers) {
+      let rows = Array.isArray(admLastData.users) ? admLastData.users : [];
+      if (admFilter === 'online') rows = rows.filter((u) => u.online);
+      else if (admFilter === 'premium') rows = rows.filter((u) => u.premium);
+      else if (admFilter === 'banned') rows = rows.filter((u) => u.status === 'banned');
+      if (query) {
+        rows = rows.filter((u) =>
+          String(u.username || '').toLowerCase().includes(query) ||
+          String(u.id || '').toLowerCase().includes(query) ||
+          String(u.role || '').toLowerCase().includes(query)
+        );
+      }
+
+      for (const u of rows) {
+        const row = document.createElement('div');
+        row.className = 'admin-row';
+
+        const left = document.createElement('div');
+        left.className = 'admin-row-left';
+        const avatar = document.createElement(u.avatar ? 'img' : 'div');
+        avatar.className = 'admin-avatar';
+        if (u.avatar) {
+          avatar.src = u.avatar;
+          avatar.alt = '';
+        } else {
+          avatar.textContent = String(u.username || 'U').slice(0, 1).toUpperCase();
+        }
+
+        const info = document.createElement('div');
+        info.style.minWidth = '0';
+        const nameLine = document.createElement('div');
+        nameLine.className = 'admin-name';
+        const dot = document.createElement('span');
+        dot.className = 'admin-dot' + (u.online ? ' on' : '');
+        const nameTxt = document.createElement('span');
+        nameTxt.textContent = u.username;
+        nameLine.append(dot, nameTxt);
+
+        const roleBadge = document.createElement('span');
+        roleBadge.className = 'admin-badge';
+        roleBadge.textContent = u.role;
+        nameLine.append(roleBadge);
+
+        if (u.premium) {
+          const pBadge = document.createElement('span');
+          pBadge.className = 'admin-badge prem';
+          pBadge.textContent = 'Premium';
+          nameLine.append(pBadge);
+        }
+        if (u.status === 'banned') {
+          const bBadge = document.createElement('span');
+          bBadge.className = 'admin-badge ban';
+          bBadge.textContent = 'Бан';
+          nameLine.append(bBadge);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'admin-meta';
+        const parts = [
+          u.online ? `Онлайн · ${formatPresenceDuration(u.durationSec)}` : `Был: ${formatLastSeen(u.lastSeenAt)}`,
+          u.provider || 'discord'
+        ];
+        if (u.appVersion) parts.push(`v${u.appVersion}`);
+        if (u.cookies) parts.push(`${u.cookies} 🍪`);
+        meta.textContent = parts.join(' · ');
+
+        info.append(nameLine, meta);
+        left.append(avatar, info);
+
+        const actions = document.createElement('div');
+        actions.className = 'admin-actions';
+        if (u.id !== currentUser?.id) {
+          const premBtn = document.createElement('button');
+          premBtn.textContent = u.premium ? '−Prem' : '+Prem';
+          premBtn.addEventListener('click', () => runAdminModerate(u, u.premium ? 'revoke-premium' : 'grant-premium'));
+          actions.append(premBtn);
+
+          const banBtn = document.createElement('button');
+          banBtn.textContent = u.status === 'banned' ? 'Разбан' : 'Бан';
+          banBtn.addEventListener('click', () => runAdminModerate(u, u.status === 'banned' ? 'unban' : 'ban'));
+          actions.append(banBtn);
+        }
+
+        row.append(left, actions);
+        list.append(row);
+      }
+    }
+
+    if (showGuests) {
+      let guests = Array.isArray(admLastData.guests) ? admLastData.guests : [];
+      if (query) {
+        guests = guests.filter((g) => String(g.label || '').toLowerCase().includes(query));
+      }
+      for (const g of guests) {
+        const row = document.createElement('div');
+        row.className = 'admin-row';
+        const left = document.createElement('div');
+        left.className = 'admin-row-left';
+        const av = document.createElement('div');
+        av.className = 'admin-avatar';
+        av.textContent = 'Г';
+        const info = document.createElement('div');
+        const nameLine = document.createElement('div');
+        nameLine.className = 'admin-name';
+        const dot = document.createElement('span');
+        dot.className = 'admin-dot on';
+        const txt = document.createElement('span');
+        txt.textContent = g.label;
+        const badge = document.createElement('span');
+        badge.className = 'admin-badge on';
+        badge.textContent = 'Гость';
+        nameLine.append(dot, txt, badge);
+        const meta = document.createElement('div');
+        meta.className = 'admin-meta';
+        const parts = [`Онлайн · ${formatPresenceDuration(g.durationSec)}`];
+        if (g.appVersion) parts.push(`v${g.appVersion}`);
+        if (g.platform) parts.push(g.platform);
+        meta.textContent = parts.join(' · ');
+        info.append(nameLine, meta);
+        left.append(av, info);
+        row.append(left);
+        list.append(row);
+      }
+    }
+
+    if (!list.children.length) {
+      const empty = document.createElement('div');
+      empty.className = 'admin-hint';
+      empty.style.textAlign = 'center';
+      empty.style.padding = '18px 0';
+      empty.textContent = 'По этому фильтру пока никого нет.';
+      list.append(empty);
+    }
+  }
+
+  async function runAdminModerate(user, action) {
+    try {
+      await apiFetch('/api/admin/moderate', {
+        method: 'POST',
+        body: JSON.stringify({ userId: user.id, action, reason: '' })
+      });
+      toast(`Готово: ${user.username} (${action})`);
+      await loadAdminOverview();
+    } catch (error) {
+      toast(error.message || 'Ошибка действия модерации.', true);
+    }
+  }
+
+  async function loadAdminOverview() {
+    if (!isFaronAdmin()) return;
+    const list = byId('adm-list');
+    try {
+      admLastData = await apiFetch('/api/admin/overview');
+      renderAdminOverview();
+    } catch (error) {
+      if (list) list.textContent = error.message || 'Не удалось загрузить список пользователей.';
+    }
+  }
+
+  byId('open-admin-panel')?.addEventListener('click', () => {
+    if (!isFaronAdmin()) return;
+    openModal('admin-panel-modal');
+    loadAdminOverview();
+    if (admRefreshTimer) clearInterval(admRefreshTimer);
+    admRefreshTimer = setInterval(() => {
+      const modal = byId('admin-panel-modal');
+      if (modal && modal.classList.contains('open')) loadAdminOverview();
+      else { clearInterval(admRefreshTimer); admRefreshTimer = null; }
+    }, 15000);
+  });
+
+  byId('adm-refresh')?.addEventListener('click', () => loadAdminOverview());
+  byId('adm-search')?.addEventListener('input', () => renderAdminOverview());
+  document.querySelectorAll('[data-adm-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      admFilter = btn.getAttribute('data-adm-filter') || 'all';
+      document.querySelectorAll('[data-adm-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+      renderAdminOverview();
+    });
+  });
+
+  setTimeout(sendPresencePing, 2500);
+  setInterval(sendPresencePing, 30000);
+  setInterval(syncAdminButtonVisibility, 2000);
 
   window.faronModal = { open: openModal, close: closeModal };
 

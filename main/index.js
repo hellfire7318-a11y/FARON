@@ -839,7 +839,7 @@ function registerWindowHandlers() {
   });
   ipcMain.handle('auth-token-clear', (event) => {
     if (!isTrustedUi(event)) throw new Error('Untrusted renderer IPC request.');
-    tabManager?.setAuthenticated(false);
+    tabManager?.setAuthenticated(true);
     for (const filePath of [
       path.join(app.getPath('userData'), 'faron-auth-token'),
       path.join(app.getPath('userData'), 'faron-auth-token.bak')
@@ -891,6 +891,10 @@ function registerWindowHandlers() {
   ipcMain.handle('adblock-set-enabled', (event, enabled) => {
     if (!isTrustedUi(event)) throw new Error('Untrusted renderer IPC request.');
     return adblockManager.setEnabled(Boolean(enabled));
+  });
+  ipcMain.handle('adblock-set-protocol', (event, protocol) => {
+    if (!isTrustedUi(event)) throw new Error('Untrusted renderer IPC request.');
+    return adblockManager.setProtocol(protocol);
   });
   ipcMain.handle('adblock-toggle-site', (event, tabId) => {
     if (!isTrustedUi(event)) throw new Error('Untrusted renderer IPC request.');

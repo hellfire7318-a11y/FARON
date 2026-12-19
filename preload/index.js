@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('electron', {
   adblock: {
     getState: (tabId) => invoke('adblock-state', tabId),
     setEnabled: (enabled) => invoke('adblock-set-enabled', Boolean(enabled)),
+    setProtocol: (protocol) => invoke('adblock-set-protocol', protocol),
     toggleSite: (tabId) => invoke('adblock-toggle-site', tabId),
     updateLists: () => invoke('adblock-update-lists'),
     onStats: (callback) => subscribe('adblock-stats', callback)

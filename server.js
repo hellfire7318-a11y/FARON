@@ -178,6 +178,18 @@ const redeemedKeys = new Set(Array.isArray(storedData.redeemedKeys) ? storedData
 let forceUpdatePayload = storedData.forceUpdatePayload && typeof storedData.forceUpdatePayload === 'object'
   ? storedData.forceUpdatePayload
   : { at: Number(storedData.forceUpdateAt) || 0, title: 'Доступно обновление — рекомендуем скачать', description: '', imageUrl: '' };
+const presenceUsers = new Map();
+const presenceGuests = new Map();
+const PRESENCE_TTL_MS = 90000;
+function prunePresence() {
+  const now = Date.now();
+  for (const [uid, rec] of presenceUsers.entries()) {
+    if (!rec || now - rec.lastSeenAt > PRESENCE_TTL_MS) presenceUsers.delete(uid);
+  }
+  for (const [gid, rec] of presenceGuests.entries()) {
+    if (!rec || now - rec.lastSeenAt > PRESENCE_TTL_MS) presenceGuests.delete(gid);
+  }
+}
 const tokenLifetimeMs = 10 * 365 * 24 * 60 * 60 * 1000;
 
 function getTicket(userId) {
@@ -2744,6 +2756,99 @@ app.post('/api/admin/moderate', authUser, staffOnly, (req, res) => {
     applyDiscordModeration(target.id, action, { mutedUntil: target.mutedUntil });
   }
   res.json({ user: publicUser(target), action, reason: note });
+});
+
+
+app.post('/api/presence/ping', optionalAuthUser, (req, res) => {
+  prunePresence();
+  const now = Date.now();
+  const appVersion = String(req.body?.appVersion || '').trim().slice(0, 24);
+  const platform = String(req.body?.platform || '').trim().slice(0, 24);
+  if (req.user && req.user.id) {
+    const uid = String(req.user.id);
+    const prev = presenceUsers.get(uid);
+    const rec = {
+      userId: uid,
+      startedAt: prev ? prev.startedAt : now,
+      lastSeenAt: now,
+      appVersion: appVersion || prev?.appVersion || '',
+      platform: platform || prev?.platform || ''
+    };
+    presenceUsers.set(uid, rec);
+    const target = users.get(uid);
+    if (target) target.lastSeenAt = now;
+    res.json({ ok: true, kind: 'user' });
+    return;
+  }
+  const rawGuestId = String(req.body?.guestId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  if (rawGuestId) {
+    const prev = presenceGuests.get(rawGuestId);
+    presenceGuests.set(rawGuestId, {
+      guestId: rawGuestId,
+      startedAt: prev ? prev.startedAt : now,
+      lastSeenAt: now,
+      appVersion: appVersion || prev?.appVersion || '',
+      platform: platform || prev?.platform || ''
+    });
+  }
+  res.json({ ok: true, kind: 'guest' });
+});
+
+app.get('/api/admin/overview', authUser, adminOnly, (_req, res) => {
+  prunePresence();
+  const now = Date.now();
+  let onlineUsers = 0;
+  let premiumCount = 0;
+  let bannedCount = 0;
+  const userList = Array.from(users.values(), (u) => {
+    const pub = publicUser(u);
+    const p = presenceUsers.get(String(u.id)) || null;
+    const online = Boolean(p);
+    if (online) onlineUsers += 1;
+    if (pub.premium) premiumCount += 1;
+    if (u.status === 'banned') bannedCount += 1;
+    return {
+      id: pub.id,
+      username: pub.username,
+      avatar: pub.avatar || '',
+      provider: u.provider || 'discord',
+      role: pub.role,
+      premium: Boolean(pub.premium),
+      status: u.status || 'active',
+      mutedUntil: u.mutedUntil || null,
+      banReason: u.banReason || '',
+      cookies: Number(u.cookies) || 0,
+      online,
+      lastSeenAt: p ? p.lastSeenAt : (u.lastSeenAt || null),
+      durationSec: p ? Math.max(0, Math.floor((now - p.startedAt) / 1000)) : 0,
+      appVersion: p?.appVersion || '',
+      platform: p?.platform || ''
+    };
+  });
+  userList.sort((a, b) => Number(b.online) - Number(a.online) || (b.lastSeenAt || 0) - (a.lastSeenAt || 0) || a.username.localeCompare(b.username, 'ru'));
+
+  const guests = Array.from(presenceGuests.values(), (g) => ({
+    guestId: g.guestId,
+    label: `Гость #${g.guestId.slice(-4).toUpperCase()}`,
+    lastSeenAt: g.lastSeenAt,
+    durationSec: Math.max(0, Math.floor((now - g.startedAt) / 1000)),
+    appVersion: g.appVersion || '',
+    platform: g.platform || ''
+  }));
+  guests.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+
+  res.json({
+    stats: {
+      totalUsers: userList.length,
+      onlineUsers,
+      onlineGuests: guests.length,
+      totalOnline: onlineUsers + guests.length,
+      premiumCount,
+      bannedCount
+    },
+    users: userList,
+    guests
+  });
 });
 
 app.use((error, _req, res, _next) => {
