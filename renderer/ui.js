@@ -2735,9 +2735,9 @@
     { id: 'crystal', name: 'Снежинка-аура', price: 200 }
   ];
   const EVENT_MINIGAMES = [
-    { id: 'gift_hunt', title: 'Поймай подарок', reward: 12, maxPerDay: 5 },
-    { id: 'memory_pairs', title: 'Зимняя память', reward: 18, maxPerDay: 5 },
-    { id: 'reflex_flake', title: 'Быстрая реакция', reward: 10, maxPerDay: 5 }
+    { id: 'gift_hunt', title: 'Поймай подарок', reward: 12, maxPerDay: 2 },
+    { id: 'memory_pairs', title: 'Зимняя память', reward: 18, maxPerDay: 2 },
+    { id: 'reflex_flake', title: 'Быстрая реакция', reward: 10, maxPerDay: 2 }
   ];
   const EVENT_QUESTS = [
     { id: 'daily_search', title: 'Сделай 3 веб-поиска', target: 3, reward: 15 },
@@ -2773,7 +2773,7 @@
     return { day, label: `${15 + ((day * 5) % 35)} 🍪` };
   });
 
-  let activeEventTab = 'quests';
+  let activeEventTab = 'minigames';
   let eventSpinBusy = false;
   let eventWheelAngle = 0;
   let eventState = {
@@ -2926,7 +2926,8 @@
     giftHead.innerHTML = `<strong>🎁 ${giftGame.title}</strong><span class="mg-badge">+${giftGame.reward} 🍪 · ${giftWins}/${giftGame.maxPerDay}</span>`;
     const giftStatus = document.createElement('div');
     giftStatus.className = 'mg-status';
-    giftStatus.textContent = 'Найди спрятанный подарок за 3 попытки.';
+    const giftDone = giftWins >= giftGame.maxPerDay;
+    giftStatus.textContent = giftDone ? 'Лимит на сегодня исчерпан (2/2).' : 'Найди спрятанный подарок за 3 попытки.';
     const giftBoard = document.createElement('div');
     giftBoard.className = 'mg-gift-grid';
     const giftRestart = document.createElement('button');
@@ -2939,13 +2940,14 @@
       giftTarget = Math.floor(Math.random() * 9);
       giftTries = 3;
       giftLocked = false;
-      giftStatus.textContent = 'Найди спрятанный подарок за 3 попытки.';
+      giftStatus.textContent = giftDone ? 'Лимит на сегодня исчерпан (2/2).' : 'Найди спрятанный подарок за 3 попытки.';
       giftBoard.replaceChildren();
       for (let i = 0; i < 9; i += 1) {
         const tile = document.createElement('button');
         tile.type = 'button';
         tile.className = 'mg-tile';
         tile.textContent = '❄';
+        if (giftDone) tile.disabled = true;
         tile.addEventListener('click', () => {
           if (giftLocked || tile.disabled) return;
           tile.disabled = true;
@@ -2973,6 +2975,7 @@
       }
     }
     setupGiftBoard();
+    giftRestart.disabled = giftDone;
     giftRestart.addEventListener('click', setupGiftBoard);
     giftCard.append(giftHead, giftStatus, giftBoard, giftRestart);
     grid.append(giftCard);
@@ -2986,7 +2989,8 @@
     memHead.innerHTML = `<strong>🧠 ${memGame.title}</strong><span class="mg-badge">+${memGame.reward} 🍪 · ${memWins}/${memGame.maxPerDay}</span>`;
     const memStatus = document.createElement('div');
     memStatus.className = 'mg-status';
-    memStatus.textContent = 'Открой все 4 зимние пары карточек.';
+    const memDone = memWins >= memGame.maxPerDay;
+    memStatus.textContent = memDone ? 'Лимит на сегодня исчерпан (2/2).' : 'Открой все 4 зимние пары карточек.';
     const memBoard = document.createElement('div');
     memBoard.className = 'mg-memory-grid';
     const memRestart = document.createElement('button');
@@ -2997,13 +3001,14 @@
       let flipped = [];
       let matched = 0;
       let busy = false;
-      memStatus.textContent = 'Открой все 4 зимние пары карточек.';
+      memStatus.textContent = memDone ? 'Лимит на сегодня исчерпан (2/2).' : 'Открой все 4 зимние пары карточек.';
       memBoard.replaceChildren();
       icons.forEach((sym) => {
         const tile = document.createElement('button');
         tile.type = 'button';
         tile.className = 'mg-tile';
         tile.textContent = '?';
+        if (memDone) tile.disabled = true;
         tile.addEventListener('click', () => {
           if (busy || tile.disabled || flipped.some((f) => f.tile === tile)) return;
           tile.textContent = sym;
@@ -3037,6 +3042,7 @@
       });
     }
     setupMemBoard();
+    memRestart.disabled = memDone;
     memRestart.addEventListener('click', setupMemBoard);
     memCard.append(memHead, memStatus, memBoard, memRestart);
     grid.append(memCard);
@@ -3050,11 +3056,13 @@
     refHead.innerHTML = `<strong>⚡ ${refGame.title}</strong><span class="mg-badge">+${refGame.reward} 🍪 · ${refWins}/${refGame.maxPerDay}</span>`;
     const refStatus = document.createElement('div');
     refStatus.className = 'mg-status';
-    refStatus.textContent = 'Нажми «Старт», дождись золотого цвета и кликни быстрее 450 мс!';
+    const refDone = refWins >= refGame.maxPerDay;
+    refStatus.textContent = refDone ? 'Лимит на сегодня исчерпан (2/2).' : 'Нажми «Старт», дождись золотого цвета и кликни быстрее 450 мс!';
     const refPad = document.createElement('button');
     refPad.type = 'button';
     refPad.className = 'mg-reflex-pad';
-    refPad.textContent = 'Старт реакции';
+    refPad.textContent = refDone ? 'Лимит 2/2 достигнут' : 'Старт реакции';
+    refPad.disabled = refDone;
     let refState = 'idle';
     let refTimer = null;
     let refStartAt = 0;

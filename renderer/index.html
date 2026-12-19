@@ -833,9 +833,11 @@
     }
 
     .event-side-btn { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .event-side-btn:hover .event-cookie-pill { border-color: rgba(var(--accent-rgb), .45); color: var(--green-soft); }
     .event-cookie-pill {
-      padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
-      border: 1px solid rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .12); color: #fde68a;
+      padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600;
+      border: 1px solid var(--line); background: rgba(var(--accent-rgb), .06); color: var(--muted);
+      transition: border-color .15s ease, color .15s ease;
     }
     .user-avatar-wrap {
       position: relative; width: 32px; height: 32px; flex: 0 0 32px;
@@ -953,7 +955,7 @@
       color: #e0f2fe; pointer-events: none; z-index: 2;
       animation: decorCrystalSpin 4s linear infinite;
     }
-    .user-nick { font-weight: 600; }
+    .user-nick { font-size: 14.5px; font-weight: 700; letter-spacing: .02em; line-height: 1.2; }
     .user-nick.nick-newyear {
       background: linear-gradient(90deg, #ff4d6d, #ffd166, #06d6a0, #38bdf8, #ff4d6d);
       background-size: 280% 100%;
@@ -1137,9 +1139,9 @@
     <div id="session-list"></div>
     <button id="new-tab" class="side-button">＋ <span class="label">Новая вкладка</span></button>
     <div class="sidebar-bottom">
-      <button id="open-winter-event" class="side-button event-side-btn"><span>🎁 <span class="label">Зимний ивент</span></span><span id="event-cookie-badge" class="event-cookie-pill">0 🍪</span></button>
+      <button id="open-winter-event" class="side-button event-side-btn"><span>❄ <span class="label">Зимний ивент</span></span><span id="event-cookie-badge" class="event-cookie-pill">0 🍪</span></button>
       <button id="open-profile" class="side-button">◎ <span class="label">Профиль</span></button>
-      <button id="open-customization" class="side-button">🎨 <span class="label">Кастомизация</span></button>
+      <button id="open-customization" class="side-button">◈ <span class="label">Кастомизация</span></button>
       <button id="open-settings" class="side-button">⚙ <span class="label">Настройки</span></button>
       <div id="user-chip" class="user-chip"><span>Гость</span></div>
     </div>
@@ -1165,7 +1167,7 @@
 
 
   <div id="customization-modal" class="modal-backdrop"><section class="modal">
-    <header class="modal-header"><h2>КАСТОМИЗАЦИЯ ПРОФИЛЯ 🎨</h2><button class="modal-close" data-close="customization-modal">×</button></header>
+    <header class="modal-header"><h2>КАСТОМИЗАЦИЯ ПРОФИЛЯ</h2><button class="modal-close" data-close="customization-modal">×</button></header>
     <div class="modal-body">
       <div class="event-balance-bar">
         <span>Ваш баланс: <strong id="custom-balance-text">0 🍪</strong></span>
@@ -1175,15 +1177,14 @@
     </div>
   </section></div>
   <div id="winter-event-modal" class="modal-backdrop"><section class="modal">
-    <header class="modal-header"><h2>ЗИМНИЙ ИВЕНТ · ПЕЧЕНЬЯ 🍪</h2><button class="modal-close" data-close="winter-event-modal">×</button></header>
+    <header class="modal-header"><h2>ЗИМНИЙ ИВЕНТ</h2><button class="modal-close" data-close="winter-event-modal">×</button></header>
     <div class="modal-body">
       <div class="event-balance-bar">
         <span>Баланс: <strong id="event-balance-text">0 🍪</strong></span>
         <span id="event-account-hint">Выполняйте квесты и забирайте награды</span>
       </div>
       <div class="event-tabs">
-        <button type="button" class="event-tab-btn active" data-event-tab="quests">Квесты</button>
-        <button type="button" class="event-tab-btn" data-event-tab="minigames">Мини-игры</button>
+        <button type="button" class="event-tab-btn active" data-event-tab="minigames">Мини-игры</button>
         <button type="button" class="event-tab-btn" data-event-tab="wheel">Колесо удачи (30 🍪)</button>
         <button type="button" class="event-tab-btn" data-event-tab="shop">Магазин и украшения</button>
         <button type="button" class="event-tab-btn" data-event-tab="advent">Адвент-календарь</button>

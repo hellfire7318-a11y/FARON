@@ -1952,9 +1952,9 @@ const EVENT_QUESTS = [
 ];
 const EVENT_QUEST_MAP = new Map(EVENT_QUESTS.map((q) => [q.id, q]));
 const EVENT_MINIGAMES = [
-  { id: 'gift_hunt', title: 'Поймай подарок', reward: 12, maxPerDay: 5 },
-  { id: 'memory_pairs', title: 'Зимняя память', reward: 18, maxPerDay: 5 },
-  { id: 'reflex_flake', title: 'Быстрая реакция', reward: 10, maxPerDay: 5 }
+  { id: 'gift_hunt', title: 'Поймай подарок', reward: 12, maxPerDay: 2 },
+  { id: 'memory_pairs', title: 'Зимняя память', reward: 18, maxPerDay: 2 },
+  { id: 'reflex_flake', title: 'Быстрая реакция', reward: 10, maxPerDay: 2 }
 ];
 const EVENT_MINIGAME_MAP = new Map(EVENT_MINIGAMES.map((g) => [g.id, g]));
 const WHEEL_SEGMENTS = [
