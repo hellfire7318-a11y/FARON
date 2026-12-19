@@ -129,6 +129,10 @@ const users = new Map((Array.isArray(storedData.users) ? storedData.users : [])
       ? Array.from(new Set(user.ownedDecorations.filter((d) => typeof d === 'string')))
       : [],
     activeDecoration: typeof user.activeDecoration === 'string' ? user.activeDecoration : null,
+    ownedNickColors: Array.isArray(user.ownedNickColors)
+      ? Array.from(new Set(user.ownedNickColors.filter((c) => typeof c === 'string')))
+      : [],
+    activeNickColor: typeof user.activeNickColor === 'string' ? user.activeNickColor : null,
     adventClaimed: Array.isArray(user.adventClaimed)
       ? Array.from(new Set(user.adventClaimed.filter((d) => Number.isInteger(d) && d >= 1 && d <= 31)))
       : [],
@@ -289,6 +293,8 @@ function findOrCreateUser(profile, provider) {
     cookies: 0,
     ownedDecorations: [],
     activeDecoration: null,
+    ownedNickColors: [],
+    activeNickColor: null,
     adventClaimed: [],
     questClaims: {}
   };
@@ -987,7 +993,9 @@ function publicUser(user) {
     mutedUntil: user.mutedUntil,
     cookies: Number.isInteger(user.cookies) && user.cookies >= 0 ? user.cookies : 0,
     ownedDecorations: Array.isArray(user.ownedDecorations) ? user.ownedDecorations : [],
-    activeDecoration: user.activeDecoration || null
+    activeDecoration: user.activeDecoration || null,
+    ownedNickColors: Array.isArray(user.ownedNickColors) ? user.ownedNickColors : [],
+    activeNickColor: user.activeNickColor || null
   };
 }
 
@@ -1924,6 +1932,14 @@ const EVENT_DECORATIONS = [
   { id: 'crystal', name: 'Снежинка-аура', price: 200 }
 ];
 const EVENT_DECORATION_IDS = new Set(EVENT_DECORATIONS.map((d) => d.id));
+const EVENT_NICK_COLORS = [
+  { id: 'newyear', name: 'Новогодний', price: 220 },
+  { id: 'frost_nick', name: 'Ледяной градиент', price: 180 },
+  { id: 'gold_nick', name: 'Золотое сияние', price: 240 },
+  { id: 'aurora_nick', name: 'Северное сияние', price: 260 },
+  { id: 'candy_nick', name: 'Леденец', price: 200 }
+];
+const EVENT_NICK_COLOR_IDS = new Set(EVENT_NICK_COLORS.map((c) => c.id));
 const EVENT_QUESTS = [
   { id: 'daily_search', title: 'Сделай 3 веб-поиска', target: 3, reward: 15 },
   { id: 'daily_images', title: 'Найди картинки / GIF 2 раза', target: 2, reward: 15 },
@@ -1936,10 +1952,11 @@ const EVENT_QUEST_MAP = new Map(EVENT_QUESTS.map((q) => [q.id, q]));
 const WHEEL_SEGMENTS = [
   { id: 'prem25', label: 'Premium 25 дн.', weight: 1, type: 'premium', days: 25 },
   { id: 'decor', label: 'Украшение', weight: 12, type: 'decoration' },
+  { id: 'nick', label: 'Цвет ника', weight: 10, type: 'nickcolor' },
   { id: 'c100', label: '+100 🍪', weight: 8, type: 'cookies', amount: 100 },
   { id: 'c50', label: '+50 🍪', weight: 18, type: 'cookies', amount: 50 },
   { id: 'c20', label: '+20 🍪', weight: 25, type: 'cookies', amount: 20 },
-  { id: 'c10', label: '+10 🍪', weight: 36, type: 'cookies', amount: 10 }
+  { id: 'c10', label: '+10 🍪', weight: 26, type: 'cookies', amount: 10 }
 ];
 const ADVENT_REWARDS = Array.from({ length: 31 }, (_v, idx) => {
   const day = idx + 1;
@@ -1957,6 +1974,10 @@ function ensureUserEventFields(user) {
   if (!Array.isArray(user.ownedDecorations)) user.ownedDecorations = [];
   if (typeof user.activeDecoration !== 'string' || !EVENT_DECORATION_IDS.has(user.activeDecoration)) {
     user.activeDecoration = null;
+  }
+  if (!Array.isArray(user.ownedNickColors)) user.ownedNickColors = [];
+  if (typeof user.activeNickColor !== 'string' || !EVENT_NICK_COLOR_IDS.has(user.activeNickColor)) {
+    user.activeNickColor = null;
   }
   if (!Array.isArray(user.adventClaimed)) user.adventClaimed = [];
   if (!user.questClaims || typeof user.questClaims !== 'object') user.questClaims = {};
@@ -1981,6 +2002,8 @@ function buildEventState(user) {
     cookies: user.cookies,
     ownedDecorations: user.ownedDecorations,
     activeDecoration: user.activeDecoration,
+    ownedNickColors: user.ownedNickColors,
+    activeNickColor: user.activeNickColor,
     claimedToday,
     adventClaimed: user.adventClaimed,
     unlockedDay,
@@ -2050,6 +2073,18 @@ app.post('/api/event/spin', authUser, (req, res) => {
       user.cookies += 40;
       message = 'Все украшения уже есть — компенсация +40 🍪!';
     }
+  } else if (seg.type === 'nickcolor') {
+    const lockedColors = EVENT_NICK_COLORS.filter((c) => !user.ownedNickColors.includes(c.id));
+    if (lockedColors.length) {
+      const pickedColor = lockedColors[Math.floor(Math.random() * lockedColors.length)];
+      user.ownedNickColors.push(pickedColor.id);
+      if (!user.activeNickColor) user.activeNickColor = pickedColor.id;
+      grantedDecoration = pickedColor;
+      message = `Выпал цвет ника: «${pickedColor.name}»!`;
+    } else {
+      user.cookies += 45;
+      message = 'Все цвета ника уже есть — компенсация +45 🍪!';
+    }
   } else {
     user.cookies += seg.amount;
     message = `Выпало +${seg.amount} печений 🍪!`;
@@ -2109,6 +2144,43 @@ app.post('/api/event/decorations/equip', authUser, (req, res) => {
     return;
   }
   user.activeDecoration = decorId || null;
+  persistStore();
+  res.json({ event: buildEventState(user), user: publicUser(user) });
+});
+
+app.post('/api/event/nick-colors/buy', authUser, (req, res) => {
+  const user = req.faronUser;
+  ensureUserEventFields(user);
+  const colorId = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+  const nickColor = EVENT_NICK_COLORS.find((c) => c.id === colorId);
+  if (!nickColor) {
+    res.status(400).json({ error: 'Цвет ника не найден.' });
+    return;
+  }
+  if (user.ownedNickColors.includes(nickColor.id)) {
+    res.status(400).json({ error: 'Этот цвет ника уже куплен.' });
+    return;
+  }
+  if (user.cookies < nickColor.price) {
+    res.status(400).json({ error: `Нужно ${nickColor.price} печений.` });
+    return;
+  }
+  user.cookies -= nickColor.price;
+  user.ownedNickColors.push(nickColor.id);
+  user.activeNickColor = nickColor.id;
+  persistStore();
+  res.json({ nickColor, event: buildEventState(user), user: publicUser(user) });
+});
+
+app.post('/api/event/nick-colors/equip', authUser, (req, res) => {
+  const user = req.faronUser;
+  ensureUserEventFields(user);
+  const colorId = req.body?.id ? String(req.body.id).trim() : null;
+  if (colorId && !user.ownedNickColors.includes(colorId)) {
+    res.status(403).json({ error: 'Сначала получите этот цвет ника.' });
+    return;
+  }
+  user.activeNickColor = colorId || null;
   persistStore();
   res.json({ event: buildEventState(user), user: publicUser(user) });
 });

@@ -18,7 +18,9 @@
     gold: ['#facc15', '#fef08a'],
     lime: ['#a3e635', '#d9f99d'],
     ice: ['#67e8f9', '#cffafe'],
-    blood: ['#ff6b35', '#ffbe98']
+    blood: ['#ff6b35', '#ffbe98'],
+    winter: ['#93c5fd', '#e0f2fe'],
+    newyear: ['#fbbf24', '#fef3c7']
   };
   const homeBackgrounds = {
     matrix: 'radial-gradient(circle at 20% 30%, rgba(0,255,102,.22), transparent 50%), radial-gradient(circle at 80% 70%, rgba(0,180,80,.16), #020503 75%)',
@@ -32,7 +34,9 @@
     emerald: 'radial-gradient(circle at 25% 30%, rgba(16,185,129,.25), transparent 50%), radial-gradient(circle at 80% 70%, rgba(6,95,70,.22), #020806 75%)',
     cobalt: 'radial-gradient(circle at 25% 30%, rgba(59,130,246,.26), transparent 50%), radial-gradient(circle at 80% 70%, rgba(30,64,175,.24), #02050c 75%)',
     gold: 'radial-gradient(circle at 25% 30%, rgba(250,204,21,.22), transparent 50%), radial-gradient(circle at 80% 70%, rgba(161,98,7,.20), #090802 75%)',
-    obsidian: 'radial-gradient(circle at 25% 30%, rgba(148,163,184,.20), transparent 50%), radial-gradient(circle at 80% 70%, rgba(51,65,85,.22), #040507 75%)'
+    obsidian: 'radial-gradient(circle at 25% 30%, rgba(148,163,184,.20), transparent 50%), radial-gradient(circle at 80% 70%, rgba(51,65,85,.22), #040507 75%)',
+    winter: 'radial-gradient(circle at 20% 20%, rgba(167,139,250,.28), transparent 48%), radial-gradient(circle at 82% 72%, rgba(125,211,252,.25), #060b18 76%)',
+    newyear: 'radial-gradient(circle at 22% 24%, rgba(239,68,68,.24), transparent 46%), radial-gradient(circle at 78% 68%, rgba(16,185,129,.26), #050c09 76%)'
   };
   const sidebarBackgrounds = {
     matrix: 'linear-gradient(160deg, #06180d, #030805 50%, #092615)',
@@ -46,7 +50,9 @@
     emerald: 'linear-gradient(160deg, #062118, #020806 50%, #092c20)',
     cobalt: 'linear-gradient(160deg, #081733, #03060d 50%, #0c2147)',
     gold: 'linear-gradient(160deg, #211c06, #080702 50%, #2b2308)',
-    obsidian: 'linear-gradient(160deg, #161a21, #050608 50%, #1d222b)'
+    obsidian: 'linear-gradient(160deg, #161a21, #050608 50%, #1d222b)',
+    winter: 'linear-gradient(160deg, #0d1630, #060b18 52%, #1b1740)',
+    newyear: 'linear-gradient(160deg, #092116, #060d0a 52%, #291015)'
   };
   const searchEngines = new Set(['farsearch']);
   const resultCounts = new Set(['8', '12', '20']);
@@ -81,6 +87,308 @@
   let tabCustomizeTargetId = null;
   let saveSessionTimer = null;
   let restoringStartup = true;
+  let winterSnowRaf = null;
+  let winterSnowFlakes = [];
+  let winterCountdownTimer = null;
+  const winterKeys = {
+    theme: 'faronWinterTheme',
+    snow: 'faronWinterSnow',
+    garland: 'faronWinterGarland',
+    countdown: 'faronWinterCountdown',
+    frost: 'faronWinterFrost',
+    sparkles: 'faronWinterSparkles'
+  };
+
+  function isWinterEnabled(key) {
+    return localStorage.getItem(winterKeys[key]) !== '0';
+  }
+
+  function setWinterEnabled(key, enabled) {
+    localStorage.setItem(winterKeys[key], enabled ? '1' : '0');
+  }
+
+  function buildWinterGarland() {
+    const host = byId('winter-garland');
+    if (!host || host.children.length) return;
+    const count = Math.max(20, Math.floor(window.innerWidth / 44));
+    for (let i = 0; i < count; i += 1) {
+      const bulb = document.createElement('span');
+      bulb.className = `garland-bulb c${i % 5}`;
+      host.append(bulb);
+    }
+  }
+
+  function resizeWinterCanvas(canvas) {
+    if (!canvas) return;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+
+  function startWinterSnow() {
+    const canvas = byId('winter-snow-canvas');
+    if (!canvas || winterSnowRaf) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    resizeWinterCanvas(canvas);
+    if (!winterSnowFlakes.length) {
+      winterSnowFlakes = Array.from({ length: 48 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: 1.1 + Math.random() * 2.5,
+        vy: 0.45 + Math.random() * 0.95,
+        vx: (Math.random() - 0.5) * 0.45,
+        a: 0.35 + Math.random() * 0.55
+      }));
+    }
+    const tick = () => {
+      if (!isWinterEnabled('snow')) {
+        winterSnowRaf = null;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const f of winterSnowFlakes) {
+        f.y += f.vy;
+        f.x += f.vx + Math.sin(f.y * 0.015) * 0.25;
+        if (f.y > canvas.height + 6) {
+          f.y = -6;
+          f.x = Math.random() * canvas.width;
+        }
+        if (f.x > canvas.width + 6) f.x = -6;
+        if (f.x < -6) f.x = canvas.width + 6;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(232, 244, 255, ${f.a})`;
+        ctx.fill();
+      }
+      winterSnowRaf = window.requestAnimationFrame(tick);
+    };
+    winterSnowRaf = window.requestAnimationFrame(tick);
+  }
+
+  function stopWinterSnow() {
+    if (winterSnowRaf) {
+      window.cancelAnimationFrame(winterSnowRaf);
+      winterSnowRaf = null;
+    }
+    const canvas = byId('winter-snow-canvas');
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  function spawnWinterSparkles(clientX, clientY) {
+    if (!isWinterEnabled('sparkles')) return;
+    for (let i = 0; i < 8; i += 1) {
+      const spark = document.createElement('span');
+      spark.className = 'winter-sparkle';
+      const angle = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.4;
+      const dist = 18 + Math.random() * 24;
+      spark.style.left = `${clientX}px`;
+      spark.style.top = `${clientY}px`;
+      spark.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+      spark.style.setProperty('--dy', `${Math.sin(angle) * dist}px`);
+      document.body.append(spark);
+      window.setTimeout(() => spark.remove(), 680);
+    }
+  }
+
+  function getCustomCountdownTarget() {
+    const rawDate = (localStorage.getItem('faronCountdownDate') || '').trim();
+    const rawTime = (localStorage.getItem('faronCountdownTime') || '').trim();
+    const rawTitle = (localStorage.getItem('faronCountdownTitle') || '').trim().slice(0, 40);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      const [y, m, d] = rawDate.split('-').map(Number);
+      let hh = 0;
+      let mm = 0;
+      if (/^\d{2}:\d{2}$/.test(rawTime)) {
+        const parts = rawTime.split(':').map(Number);
+        if (parts[0] >= 0 && parts[0] <= 23 && parts[1] >= 0 && parts[1] <= 59) {
+          hh = parts[0];
+          mm = parts[1];
+        }
+      }
+      const parsed = new Date(y, m - 1, d, hh, mm, 0);
+      if (Number.isFinite(parsed.getTime())) {
+        return { isCustom: true, target: parsed, rawDate, rawTime: /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : '', title: rawTitle };
+      }
+    }
+    const now = new Date();
+    const targetYear = now.getMonth() === 0 && now.getDate() <= 7 ? now.getFullYear() : now.getFullYear() + 1;
+    return { isCustom: false, target: new Date(targetYear, 0, 1, 0, 0, 0), rawDate: '', rawTime: '', title: rawTitle, targetYear };
+  }
+
+  function createWinterCountdown() {
+    if (winterCountdownTimer) {
+      window.clearInterval(winterCountdownTimer);
+      winterCountdownTimer = null;
+    }
+    const box = document.createElement('div');
+    box.className = 'winter-countdown';
+    box.title = 'Нажмите, чтобы указать свою дату отсчёта';
+    const label = document.createElement('div');
+    label.className = 'winter-countdown-label';
+    const timeRow = document.createElement('div');
+    timeRow.className = 'winter-countdown-time';
+    const units = [
+      ['d', 'ДН'],
+      ['h', 'Ч'],
+      ['m', 'МИН'],
+      ['s', 'СЕК']
+    ].map(([, caption]) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'winter-countdown-unit';
+      const val = document.createElement('span');
+      val.textContent = '00';
+      const small = document.createElement('small');
+      small.textContent = caption;
+      wrap.append(val, small);
+      timeRow.append(wrap);
+      return val;
+    });
+
+    const editor = document.createElement('div');
+    editor.className = 'winter-countdown-editor';
+    editor.hidden = true;
+    const titleInput = document.createElement('input');
+    titleInput.type = 'text';
+    titleInput.maxLength = 40;
+    titleInput.placeholder = 'Название события';
+    titleInput.value = localStorage.getItem('faronCountdownTitle') || '';
+    const dateInput = document.createElement('input');
+    dateInput.type = 'date';
+    dateInput.value = localStorage.getItem('faronCountdownDate') || '';
+    const timeInput = document.createElement('input');
+    timeInput.type = 'time';
+    timeInput.value = localStorage.getItem('faronCountdownTime') || '';
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.textContent = 'Сохранить';
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.textContent = 'Новый год';
+    editor.append(titleInput, dateInput, timeInput, saveBtn, resetBtn);
+    editor.addEventListener('click', (ev) => ev.stopPropagation());
+
+    box.append(label, timeRow, editor);
+    box.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      editor.hidden = !editor.hidden;
+    });
+
+    const update = () => {
+      const now = new Date();
+      const cfg = getCustomCountdownTarget();
+      const diff = cfg.target.getTime() - now.getTime();
+      if (diff <= 0) {
+        label.textContent = cfg.isCustom
+          ? `🎉 ${(cfg.title || 'СОБЫТИЕ').toUpperCase()} — НАСТУПИЛО! 🎉`
+          : `❄ С НОВЫМ ${now.getFullYear()} ГОДОМ! ❄`;
+        timeRow.hidden = true;
+        return;
+      }
+      timeRow.hidden = false;
+      if (cfg.isCustom) {
+        const timeSuffix = cfg.rawTime ? ` · ${cfg.rawTime}` : '';
+        label.textContent = cfg.title
+          ? `ДО: ${cfg.title.toUpperCase()}${timeSuffix}`
+          : `ДО ${cfg.target.toLocaleDateString('ru-RU')}${timeSuffix}`;
+      } else {
+        label.textContent = `ДО НОВОГО ${cfg.targetYear} ГОДА`;
+      }
+      const totalSec = Math.floor(diff / 1000);
+      const d = Math.floor(totalSec / 86400);
+      const h = Math.floor((totalSec % 86400) / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      units[0].textContent = pad(d);
+      units[1].textContent = pad(h);
+      units[2].textContent = pad(m);
+      units[3].textContent = pad(s);
+    };
+
+    const syncSettingsInputs = () => {
+      const tEl = byId('winter-countdown-title');
+      const dEl = byId('winter-countdown-date');
+      const tmEl = byId('winter-countdown-time');
+      if (tEl) tEl.value = localStorage.getItem('faronCountdownTitle') || '';
+      if (dEl) dEl.value = localStorage.getItem('faronCountdownDate') || '';
+      if (tmEl) tmEl.value = localStorage.getItem('faronCountdownTime') || '';
+    };
+
+    saveBtn.addEventListener('click', () => {
+      const t = titleInput.value.trim().slice(0, 40);
+      const d = dateInput.value.trim();
+      const tm = timeInput.value.trim();
+      if (t) localStorage.setItem('faronCountdownTitle', t);
+      else localStorage.removeItem('faronCountdownTitle');
+      if (d) localStorage.setItem('faronCountdownDate', d);
+      else localStorage.removeItem('faronCountdownDate');
+      if (tm) localStorage.setItem('faronCountdownTime', tm);
+      else localStorage.removeItem('faronCountdownTime');
+      syncSettingsInputs();
+      editor.hidden = true;
+      update();
+      trackEventQuest('daily_timer');
+      toast('Дата и время отсчёта сохранены.');
+    });
+
+    resetBtn.addEventListener('click', () => {
+      localStorage.removeItem('faronCountdownTitle');
+      localStorage.removeItem('faronCountdownDate');
+      localStorage.removeItem('faronCountdownTime');
+      localStorage.removeItem('faronCountdownTime');
+      titleInput.value = '';
+      dateInput.value = '';
+      timeInput.value = '';
+      syncSettingsInputs();
+      editor.hidden = true;
+      update();
+      toast('Таймер сброшен на Новый год.');
+    });
+
+    update();
+    winterCountdownTimer = window.setInterval(update, 1000);
+    return box;
+  }
+
+  function applyWinterSettings() {
+    const themeOn = isWinterEnabled('theme');
+    const snowOn = isWinterEnabled('snow');
+    const garlandOn = isWinterEnabled('garland');
+    const frostOn = isWinterEnabled('frost');
+    document.body.classList.toggle('winter-theme', themeOn);
+    document.body.classList.toggle('winter-snow', snowOn);
+    document.body.classList.toggle('winter-garland', garlandOn);
+    document.body.classList.toggle('winter-frost', frostOn);
+    const brandSpan = document.querySelector('.brand-mini span');
+    if (brandSpan) {
+      brandSpan.textContent = themeOn ? 'FARON // WINTER EDITION ❄' : 'FARON // NEON BROWSER';
+    }
+    if (garlandOn) buildWinterGarland();
+    if (snowOn) startWinterSnow();
+    else stopWinterSnow();
+    const tMap = {
+      theme: 'winter-theme-toggle',
+      snow: 'winter-snow-toggle',
+      garland: 'winter-garland-toggle',
+      countdown: 'winter-countdown-toggle',
+      frost: 'winter-frost-toggle',
+      sparkles: 'winter-sparkles-toggle'
+    };
+    for (const [k, id] of Object.entries(tMap)) {
+      const el = byId(id);
+      if (el) el.checked = isWinterEnabled(k);
+    }
+    const cdTitle = byId('winter-countdown-title');
+    if (cdTitle) cdTitle.value = localStorage.getItem('faronCountdownTitle') || '';
+    const cdDate = byId('winter-countdown-date');
+    if (cdDate) cdDate.value = localStorage.getItem('faronCountdownDate') || '';
+    const cdTime = byId('winter-countdown-time');
+    if (cdTime) cdTime.value = localStorage.getItem('faronCountdownTime') || '';
+  }
 
   const byId = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
@@ -260,8 +568,9 @@
 
   function applyTheme() {
     const premium = isPremium();
-    let themeName = localStorage.getItem('faronTheme') || 'matrix';
-    if (!premium || !themes[themeName]) themeName = 'matrix';
+    const winterOn = isWinterEnabled('theme');
+    let themeName = localStorage.getItem('faronTheme') || (winterOn ? 'winter' : 'matrix');
+    if (!premium || !themes[themeName]) themeName = winterOn ? 'winter' : 'matrix';
     let [accent, softAccent] = themes[themeName];
     const customAccent = localStorage.getItem('faronCustomAccent');
     if (premium && /^#[0-9a-f]{6}$/i.test(customAccent || '')) {
@@ -296,8 +605,9 @@
 
   function applyAppearance() {
     const loggedIn = Boolean(currentUser);
-    const homePreset = loggedIn ? (localStorage.getItem('faronHomeBackground') || 'matrix') : 'matrix';
-    const sidebarPreset = loggedIn ? (localStorage.getItem('faronSidebarBackground') || 'matrix') : 'matrix';
+    const defaultPreset = isWinterEnabled('theme') ? 'winter' : 'matrix';
+    const homePreset = loggedIn ? (localStorage.getItem('faronHomeBackground') || defaultPreset) : defaultPreset;
+    const sidebarPreset = loggedIn ? (localStorage.getItem('faronSidebarBackground') || defaultPreset) : defaultPreset;
     const homeWallpaper = isPremium() ? getSavedWallpaper('faronHomeWallpaper') : '';
     const sidebarWallpaper = isPremium() ? getSavedWallpaper('faronSidebarWallpaper') : '';
     const homeBackground = homeWallpaper
@@ -435,12 +745,82 @@
   }
 
   function toast(message, error = false) {
+    const container = byId('toast-container');
+    if (!container) return;
+    const text = String(message ?? '').trim();
+    if (!text) return;
+    const type = error === true || error === 'error'
+      ? 'error'
+      : (error === 'warn' || error === 'warning' ? 'warn' : 'success');
+    const duration = type === 'error' ? 5200 : 4000;
+
+    const existing = Array.from(container.children).find(
+      (el) => el.dataset.toastKey === `${type}:${text}` && !el.classList.contains('is-leaving')
+    );
+    if (existing) {
+      const count = Number(existing.dataset.toastCount || 1) + 1;
+      existing.dataset.toastCount = String(count);
+      let badge = existing.querySelector('.toast-count');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'toast-count';
+        const closeBtn = existing.querySelector('.toast-close');
+        existing.insertBefore(badge, closeBtn);
+      }
+      badge.textContent = `×${count}`;
+      existing.classList.remove('is-pulse');
+      void existing.offsetWidth;
+      existing.classList.add('is-pulse');
+      const bar = existing.querySelector('.toast-progress');
+      if (bar) {
+        bar.style.animation = 'none';
+        void bar.offsetWidth;
+        bar.style.animation = `faronToastBar ${duration}ms linear forwards`;
+      }
+      if (existing._dismissTimer) window.clearTimeout(existing._dismissTimer);
+      existing._dismissTimer = window.setTimeout(() => dismissToast(existing), duration);
+      return;
+    }
+
+    while (container.children.length >= 4) {
+      const oldest = container.firstElementChild;
+      if (oldest) oldest.remove();
+    }
+
     const node = document.createElement('div');
-    node.className = `toast${error ? ' error' : ''
-}`;
-    node.textContent = message;
-    byId('toast-container').append(node);
-    window.setTimeout(() => node.remove(), 4200);
+    node.className = `toast${type === 'success' ? '' : ` ${type}`}`;
+    node.dataset.toastKey = `${type}:${text}`;
+    node.dataset.toastCount = '1';
+    node.style.setProperty('--toast-duration', `${duration}ms`);
+
+    const icon = document.createElement('span');
+    icon.className = 'toast-icon';
+    icon.textContent = type === 'error' ? '!' : (type === 'warn' ? '⚠' : '✓');
+
+    const body = document.createElement('span');
+    body.className = 'toast-body';
+    body.textContent = text;
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'toast-close';
+    close.setAttribute('aria-label', 'Закрыть');
+    close.textContent = '×';
+    close.addEventListener('click', () => dismissToast(node));
+
+    const bar = document.createElement('span');
+    bar.className = 'toast-progress';
+
+    node.append(icon, body, close, bar);
+    container.append(node);
+    node._dismissTimer = window.setTimeout(() => dismissToast(node), duration);
+  }
+
+  function dismissToast(node) {
+    if (!node || !node.parentNode || node.classList.contains('is-leaving')) return;
+    if (node._dismissTimer) window.clearTimeout(node._dismissTimer);
+    node.classList.add('is-leaving');
+    window.setTimeout(() => node.remove(), 220);
   }
 
   function getUserRestriction(user) {
@@ -605,8 +985,9 @@
         setAccountRestriction(error.payload.restriction);
       } else if (error.status === 401) {
         authToken = null;
-        browserAccessEnabled = false;
+        browserAccessEnabled = true;
         electron.auth.clearToken().catch((clearError) => toast(clearError.message, true));
+        electron.auth.setBrowserAccess('guest').catch(() => {});
         if (accountStatusTimer) window.clearInterval(accountStatusTimer);
         accountStatusTimer = null;
         setUser(null);
@@ -627,8 +1008,10 @@
 }`, { ...options, headers, signal });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = new Error(payload.error || `Ошибка сервера (${response.status
-}).`);
+      const fallbackMsg = response.status === 404 && String(route).startsWith('/api/event/')
+        ? 'Сервер ивента ещё не обновлён (404). Залейте server.js на GitHub/Render.'
+        : `Ошибка сервера (${response.status}).`;
+      const error = new Error(payload.error || fallbackMsg);
       error.status = response.status;
       error.payload = payload;
       throw error;
@@ -957,11 +1340,21 @@
     const caption = document.createElement('p');
     caption.className = 'home-caption';
     caption.textContent = 'A NEW SIGNAL IN THE NETWORK';
+    if (isWinterEnabled('theme')) {
+      caption.textContent = '❄ WINTER EDITION · A NEW SIGNAL IN THE SNOW ❄';
+    }
     inner.append(logo, caption, makeSearchBox());
+    if (isWinterEnabled('countdown')) {
+      inner.append(createWinterCountdown());
+    }
     const hint = document.createElement('div');
     hint.className = 'home-hint';
     hint.textContent = 'Введите адрес сайта или задайте вопрос поиску';
     inner.append(hint);
+    home.addEventListener('click', (ev) => {
+      if (ev.target.closest('button, input, select, a')) return;
+      spawnWinterSparkles(ev.clientX, ev.clientY);
+    });
     if (isPremium()) {
       const shortcuts = document.createElement('div');
       shortcuts.className = 'premium-shortcuts';
@@ -1502,8 +1895,8 @@
       return;
     }
     rememberSearch(normalized);
-    if (mode === 'images') executeImageSearch(sessionId, normalized);
-    else executeFarSearch(sessionId, normalized);
+    if (mode === 'images') { trackEventQuest('daily_images'); executeImageSearch(sessionId, normalized); }
+    else { trackEventQuest('daily_search'); executeFarSearch(sessionId, normalized); }
   }
 
   async function executeImageSearch(sessionId, query) {
@@ -1646,6 +2039,7 @@
     byId('hud-root').replaceChildren();
     byId('terminal-url').value = value;
     setHud(false);
+    trackEventQuest('daily_visit');
     electron.tabs.navigate(tab.id, value);
   }
 
@@ -1754,13 +2148,24 @@
     chip.replaceChildren();
     chip.classList.toggle('guest-mode', !user);
     if (user) {
+      const wrap = document.createElement('span');
+      const decor = user.activeDecoration ? ` decor-${user.activeDecoration}` : '';
+      wrap.className = `user-avatar-wrap${decor}`;
       if (user.avatar) {
         const image = document.createElement('img');
         image.src = user.avatar;
         image.alt = '';
-        chip.append(image);
+        wrap.append(image);
+      } else {
+        const fb = document.createElement('span');
+        fb.className = 'decor-avatar-fallback';
+        fb.textContent = (user.username || 'U').slice(0, 1).toUpperCase();
+        wrap.append(fb);
       }
+      chip.append(wrap);
       const label = document.createElement('span');
+      const nickCls = user.activeNickColor ? ` nick-${user.activeNickColor}` : '';
+      label.className = `user-nick${nickCls}`;
       label.textContent = user.username;
       chip.append(label);
     } else {
@@ -1785,6 +2190,7 @@
     applyTheme();
     applyAppearance();
     updatePremiumSettings();
+    updateEventCookieBadge();
     scheduleRenderSessions();
     const wasLoginOpen = byId('login-screen').classList.contains('open');
     const shouldOpenLogin = !user && !guestMode;
@@ -2092,17 +2498,17 @@
       }
     }
     authToken = null;
-    browserAccessEnabled = false;
-    try {
-      await electron.auth.setBrowserAccess('guest');
-    } catch (error) {
-      toast(`Не удалось закрыть доступ к браузеру: ${error.message
-}`, true);
-    }
     try {
       await electron.auth.clearToken();
     } catch (error) {
       toast(`Не удалось очистить сохранённый токен: ${error.message
+}`, true);
+    }
+    try {
+      browserAccessEnabled = await electron.auth.setBrowserAccess('guest');
+    } catch (error) {
+      browserAccessEnabled = false;
+      toast(`Не удалось переключить доступ браузера: ${error.message
 }`, true);
     }
     localStorage.removeItem('faronToken');
@@ -2319,8 +2725,617 @@
     }
   }
 
+
+  const EVENT_DECORATIONS = [
+    { id: 'frost', name: 'Морозная рамка', price: 180 },
+    { id: 'garland', name: 'Гирлянда', price: 180 },
+    { id: 'santa', name: 'Шапка Санты', price: 220 },
+    { id: 'crown', name: 'Золотая корона', price: 260 },
+    { id: 'aurora', name: 'Северное сияние', price: 240 },
+    { id: 'crystal', name: 'Снежинка-аура', price: 200 }
+  ];
+  const EVENT_QUESTS = [
+    { id: 'daily_search', title: 'Сделай 3 веб-поиска', target: 3, reward: 15 },
+    { id: 'daily_images', title: 'Найди картинки / GIF 2 раза', target: 2, reward: 15 },
+    { id: 'daily_tabs', title: 'Открой 3 новые вкладки', target: 3, reward: 10 },
+    { id: 'daily_visit', title: 'Посети любой сайт', target: 1, reward: 10 },
+    { id: 'daily_timer', title: 'Укажи свою дату на таймере', target: 1, reward: 20 },
+    { id: 'daily_winter', title: 'Включи зимнюю тему или снег', target: 1, reward: 10 }
+  ];
+  const EVENT_NICK_COLORS = [
+    { id: 'newyear', name: 'Новогодний', price: 220 },
+    { id: 'frost_nick', name: 'Ледяной градиент', price: 180 },
+    { id: 'gold_nick', name: 'Золотое сияние', price: 240 },
+    { id: 'aurora_nick', name: 'Северное сияние', price: 260 },
+    { id: 'candy_nick', name: 'Леденец', price: 200 }
+  ];
+  const WHEEL_SEGMENTS = [
+    { id: 'prem25', label: 'Premium 25 дн.', sub: '1%', color: '#7c3aed' },
+    { id: 'decor', label: 'Украшение', sub: '12%', color: '#0284c7' },
+    { id: 'nick', label: 'Цвет ника', sub: '10%', color: '#e11d48' },
+    { id: 'c100', label: '+100 🍪', sub: '8%', color: '#d97706' },
+    { id: 'c50', label: '+50 🍪', sub: '18%', color: '#059669' },
+    { id: 'c20', label: '+20 🍪', sub: '25%', color: '#4f46e5' },
+    { id: 'c10', label: '+10 🍪', sub: '26%', color: '#334155' }
+  ];
+  const ADVENT_REWARDS = Array.from({ length: 31 }, (_v, idx) => {
+    const day = idx + 1;
+    if (day === 7) return { day, label: '30 🍪 + Рамка' };
+    if (day === 14) return { day, label: '40 🍪 + Гирлянда' };
+    if (day === 21) return { day, label: '50 🍪 + Шапка' };
+    if (day === 25) return { day, label: '60 🍪 + Prem 1д' };
+    if (day === 31) return { day, label: '150 🍪 + Prem 3д' };
+    return { day, label: `${15 + ((day * 5) % 35)} 🍪` };
+  });
+
+  let activeEventTab = 'quests';
+  let eventSpinBusy = false;
+  let eventWheelAngle = 0;
+  let eventState = {
+    cookies: 0,
+    ownedDecorations: [],
+    activeDecoration: null,
+    ownedNickColors: [],
+    activeNickColor: null,
+    claimedToday: [],
+    adventClaimed: [],
+    unlockedDay: new Date().getMonth() === 11 ? new Date().getDate() : 31
+  };
+
+  function getTodayKey() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function readLocalQuestProgress() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('faronEventQuestProgress') || '{}');
+      if (raw.day !== getTodayKey() || !raw.counts) return { day: getTodayKey(), counts: {} };
+      return raw;
+    } catch {
+      return { day: getTodayKey(), counts: {} };
+    }
+  }
+
+  function trackEventQuest(questId, delta = 1) {
+    const data = readLocalQuestProgress();
+    const q = EVENT_QUESTS.find((item) => item.id === questId);
+    if (!q) return;
+    const prev = Number(data.counts[questId] || 0);
+    data.counts[questId] = Math.min(q.target, prev + delta);
+    localStorage.setItem('faronEventQuestProgress', JSON.stringify(data));
+  }
+
+  function updateEventCookieBadge() {
+    const cookies = currentUser && Number.isInteger(currentUser.cookies) ? currentUser.cookies : (eventState.cookies || 0);
+    const badge = byId('event-cookie-badge');
+    if (badge) badge.textContent = `${cookies} 🍪`;
+    const balText = byId('event-balance-text');
+    if (balText) balText.textContent = `${cookies} 🍪`;
+    const hint = byId('event-account-hint');
+    if (hint) {
+      hint.textContent = authToken
+        ? 'Награды сохраняются на вашем аккаунте'
+        : 'Войдите через Discord или Google, чтобы сохранять печенья и награды';
+    }
+  }
+
+  async function syncEventState() {
+    if (!authToken) {
+      updateEventCookieBadge();
+      return;
+    }
+    try {
+      const data = await apiFetch('/api/event/state');
+      if (data.event) eventState = data.event;
+      if (data.user) setUser(data.user);
+      updateEventCookieBadge();
+    } catch {}
+  }
+
+  function drawEventWheel(canvas, angle = 0) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const r = w / 2;
+    const segAngle = (Math.PI * 2) / WHEEL_SEGMENTS.length;
+    ctx.clearRect(0, 0, w, w);
+    ctx.save();
+    ctx.translate(r, r);
+    ctx.rotate(angle);
+    for (let i = 0; i < WHEEL_SEGMENTS.length; i += 1) {
+      const seg = WHEEL_SEGMENTS[i];
+      const start = i * segAngle - Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r - 6, start, start + segAngle);
+      ctx.closePath();
+      ctx.fillStyle = seg.color;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.rotate(start + segAngle / 2);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 13px "Roboto Mono", sans-serif';
+      ctx.fillText(seg.label, r - 18, -2);
+      ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      ctx.font = '11px "Roboto Mono", sans-serif';
+      ctx.fillText(seg.sub, r - 18, 14);
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('❄', 0, 1);
+    ctx.restore();
+  }
+
+  function renderEventTab() {
+    updateEventCookieBadge();
+    const host = byId('event-tab-content');
+    if (!host) return;
+    host.replaceChildren();
+    document.querySelectorAll('.event-tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.eventTab === activeEventTab);
+    });
+
+    if (activeEventTab === 'quests') {
+      const progressData = readLocalQuestProgress();
+      const list = document.createElement('div');
+      list.className = 'event-list';
+      for (const q of EVENT_QUESTS) {
+        const current = Math.min(q.target, Number(progressData.counts[q.id] || 0));
+        const claimed = authToken && eventState.claimedToday.includes(q.id);
+        const ready = current >= q.target && !claimed;
+        const card = document.createElement('div');
+        card.className = 'event-quest-card';
+        const info = document.createElement('div');
+        info.className = 'event-quest-info';
+        const title = document.createElement('div');
+        title.className = 'event-quest-title';
+        title.textContent = q.title;
+        const sub = document.createElement('div');
+        sub.className = 'event-quest-sub';
+        sub.textContent = `Прогресс: ${current}/${q.target} · Награда: ${q.reward} 🍪`;
+        const bar = document.createElement('div');
+        bar.className = 'event-progress';
+        const fill = document.createElement('div');
+        fill.style.width = `${Math.round((current / q.target) * 100)}%`;
+        bar.append(fill);
+        info.append(title, sub, bar);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        if (claimed) {
+          btn.textContent = 'Получено ✓';
+          btn.disabled = true;
+        } else if (ready) {
+          btn.textContent = `Забрать +${q.reward}`;
+          btn.className = 'primary-button';
+          btn.addEventListener('click', async () => {
+            if (!authToken) {
+              toast('Войдите через Discord или Google, чтобы забрать печенья.', true);
+              openLoginScreen();
+              return;
+            }
+            try {
+              const res = await apiFetch('/api/event/quest/claim', {
+                method: 'POST',
+                body: JSON.stringify({ id: q.id })
+              });
+              eventState = res.event;
+              setUser(res.user);
+              toast(`Получено +${q.reward} 🍪!`);
+              renderEventTab();
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+        } else {
+          btn.textContent = `${current}/${q.target}`;
+          btn.disabled = true;
+        }
+        card.append(info, btn);
+        list.append(card);
+      }
+      host.append(list);
+      return;
+    }
+
+    if (activeEventTab === 'wheel') {
+      const wrap = document.createElement('div');
+      wrap.className = 'event-wheel-wrap';
+      const stage = document.createElement('div');
+      stage.className = 'event-wheel-stage';
+      const pointer = document.createElement('div');
+      pointer.className = 'event-wheel-pointer';
+      const canvas = document.createElement('canvas');
+      canvas.id = 'event-wheel-canvas';
+      canvas.width = 280;
+      canvas.height = 280;
+      drawEventWheel(canvas, eventWheelAngle);
+      stage.append(pointer, canvas);
+
+      const resEl = document.createElement('div');
+      resEl.className = 'event-wheel-result';
+      resEl.textContent = 'Крутите за 30 🍪 — шанс 1% на FARON Premium 25 дней и 12% на украшение аватара!';
+
+      const spinBtn = document.createElement('button');
+      spinBtn.type = 'button';
+      spinBtn.className = 'primary-button';
+      spinBtn.textContent = 'Крутить колесо (30 🍪)';
+      spinBtn.disabled = eventSpinBusy;
+      spinBtn.addEventListener('click', async () => {
+        if (eventSpinBusy) return;
+        if (!authToken) {
+          toast('Войдите через Discord или Google, чтобы крутить колесо.', true);
+          openLoginScreen();
+          return;
+        }
+        eventSpinBusy = true;
+        spinBtn.disabled = true;
+        try {
+          const data = await apiFetch('/api/event/spin', { method: 'POST' });
+          const segAngle = (Math.PI * 2) / WHEEL_SEGMENTS.length;
+          const targetMid = data.segmentIndex * segAngle + segAngle / 2;
+          const desiredMod = (Math.PI * 2 - targetMid) % (Math.PI * 2);
+          const currentMod = ((eventWheelAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          const delta = (desiredMod - currentMod + Math.PI * 2) % (Math.PI * 2);
+          const startAngle = eventWheelAngle;
+          const totalAngle = startAngle + Math.PI * 2 * 6 + delta;
+          const startTime = performance.now();
+          const duration = 3600;
+          await new Promise((resolve) => {
+            const step = (now) => {
+              const t = Math.min(1, (now - startTime) / duration);
+              const eased = 1 - Math.pow(1 - t, 3);
+              eventWheelAngle = startAngle + (totalAngle - startAngle) * eased;
+              drawEventWheel(canvas, eventWheelAngle);
+              if (t < 1) window.requestAnimationFrame(step);
+              else resolve();
+            };
+            window.requestAnimationFrame(step);
+          });
+          eventState = data.event;
+          setUser(data.user);
+          resEl.textContent = data.reward.message;
+          toast(data.reward.message);
+          updateEventCookieBadge();
+        } catch (err) {
+          toast(err.message, true);
+        } finally {
+          eventSpinBusy = false;
+          spinBtn.disabled = false;
+        }
+      });
+
+      wrap.append(stage, spinBtn, resEl);
+      host.append(wrap);
+      return;
+    }
+
+    if (activeEventTab === 'shop') {
+      const grid = document.createElement('div');
+      grid.className = 'event-shop-grid';
+
+      const premCard = document.createElement('div');
+      premCard.className = 'event-shop-card';
+      const premIcon = document.createElement('div');
+      premIcon.style.fontSize = '26px';
+      premIcon.textContent = '💎';
+      const premTitle = document.createElement('strong');
+      premTitle.textContent = 'Premium на 3 дня';
+      const premSub = document.createElement('small');
+      premSub.textContent = '1000 🍪 · суммируется со сроком';
+      const premBtn = document.createElement('button');
+      premBtn.type = 'button';
+      premBtn.className = 'primary-button';
+      premBtn.textContent = 'Купить за 1000 🍪';
+      premBtn.addEventListener('click', async () => {
+        if (!authToken) {
+          toast('Войдите через Discord или Google, чтобы купить Premium.', true);
+          openLoginScreen();
+          return;
+        }
+        try {
+          const data = await apiFetch('/api/event/buy-premium', { method: 'POST' });
+          eventState = data.event;
+          setUser(data.user);
+          toast('FARON Premium продлён на 3 дня!');
+          renderEventTab();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+      premCard.append(premIcon, premTitle, premSub, premBtn);
+      grid.append(premCard);
+
+      for (const decor of EVENT_DECORATIONS) {
+        const owned = eventState.ownedDecorations.includes(decor.id);
+        const equipped = eventState.activeDecoration === decor.id;
+        const card = document.createElement('div');
+        card.className = 'event-shop-card';
+        const previewWrap = document.createElement('span');
+        previewWrap.className = `user-avatar-wrap decor-${decor.id}`;
+        if (currentUser && currentUser.avatar) {
+          const img = document.createElement('img');
+          img.src = currentUser.avatar;
+          img.alt = '';
+          previewWrap.append(img);
+        } else {
+          const fb = document.createElement('span');
+          fb.className = 'decor-avatar-fallback';
+          fb.textContent = currentUser ? currentUser.username.slice(0, 1).toUpperCase() : 'F';
+          previewWrap.append(fb);
+        }
+        const title = document.createElement('strong');
+        title.textContent = decor.name;
+        const sub = document.createElement('small');
+        sub.textContent = owned ? (equipped ? 'Надето на аватар' : 'В коллекции') : `${decor.price} 🍪 или с колеса`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        if (equipped) {
+          btn.textContent = 'Снять';
+          btn.addEventListener('click', async () => {
+            try {
+              const data = await apiFetch('/api/event/decorations/equip', {
+                method: 'POST',
+                body: JSON.stringify({ id: null })
+              });
+              eventState = data.event;
+              setUser(data.user);
+              renderEventTab();
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+        } else if (owned) {
+          btn.textContent = 'Надеть';
+          btn.className = 'primary-button';
+          btn.addEventListener('click', async () => {
+            try {
+              const data = await apiFetch('/api/event/decorations/equip', {
+                method: 'POST',
+                body: JSON.stringify({ id: decor.id })
+              });
+              eventState = data.event;
+              setUser(data.user);
+              toast(`Украшение «${decor.name}» надето!`);
+              renderEventTab();
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+        } else {
+          btn.textContent = `Купить ${decor.price} 🍪`;
+          btn.addEventListener('click', async () => {
+            if (!authToken) {
+              toast('Войдите через Discord или Google, чтобы покупать украшения.', true);
+              openLoginScreen();
+              return;
+            }
+            try {
+              const data = await apiFetch('/api/event/decorations/buy', {
+                method: 'POST',
+                body: JSON.stringify({ id: decor.id })
+              });
+              eventState = data.event;
+              setUser(data.user);
+              toast(`Куплено и надето: «${decor.name}»!`);
+              renderEventTab();
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+        }
+        card.append(previewWrap, title, sub, btn);
+        grid.append(card);
+      }
+      host.append(grid);
+
+      const nickHeader = document.createElement('div');
+      nickHeader.className = 'event-section-title';
+      nickHeader.textContent = 'Анимированные цвета ника';
+      host.append(nickHeader);
+
+      const nickGrid = document.createElement('div');
+      nickGrid.className = 'event-shop-grid';
+      const ownedColors = Array.isArray(eventState.ownedNickColors) ? eventState.ownedNickColors : [];
+      for (const nc of EVENT_NICK_COLORS) {
+        const owned = ownedColors.includes(nc.id);
+        const equipped = eventState.activeNickColor === nc.id;
+        const card = document.createElement('div');
+        card.className = 'event-shop-card';
+        const preview = document.createElement('div');
+        preview.className = `event-nick-preview user-nick nick-${nc.id}`;
+        preview.textContent = currentUser ? currentUser.username : 'FARON';
+        const title = document.createElement('strong');
+        title.textContent = nc.name;
+        const sub = document.createElement('small');
+        sub.textContent = owned ? (equipped ? 'Активный цвет ника' : 'В коллекции') : `${nc.price} 🍪 или с колеса`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        if (equipped) {
+          btn.textContent = 'Снять';
+          btn.addEventListener('click', async () => {
+            try {
+              const data = await apiFetch('/api/event/nick-colors/equip', {
+                method: 'POST',
+                body: JSON.stringify({ id: null })
+              });
+              eventState = data.event;
+              setUser(data.user);
+              renderEventTab();
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+        } else if (owned) {
+          btn.textContent = 'Надеть';
+          btn.className = 'primary-button';
+          btn.addEventListener('click', async () => {
+            try {
+              const data = await apiFetch('/api/event/nick-colors/equip', {
+                method: 'POST',
+                body: JSON.stringify({ id: nc.id })
+              });
+              eventState = data.event;
+              setUser(data.user);
+              toast(`Цвет ника «${nc.name}» применён!`);
+              renderEventTab();
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+        } else {
+          btn.textContent = `Купить ${nc.price} 🍪`;
+          btn.addEventListener('click', async () => {
+            if (!authToken) {
+              toast('Войдите через Discord или Google, чтобы покупать цвета ника.', true);
+              openLoginScreen();
+              return;
+            }
+            try {
+              const data = await apiFetch('/api/event/nick-colors/buy', {
+                method: 'POST',
+                body: JSON.stringify({ id: nc.id })
+              });
+              eventState = data.event;
+              setUser(data.user);
+              toast(`Куплен и применён цвет ника «${nc.name}»!`);
+              renderEventTab();
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+        }
+        card.append(preview, title, sub, btn);
+        nickGrid.append(card);
+      }
+      host.append(nickGrid);
+      return;
+    }
+
+    const advent = document.createElement('div');
+    advent.className = 'event-advent-grid';
+    for (const item of ADVENT_REWARDS) {
+      const claimed = authToken && eventState.adventClaimed.includes(item.day);
+      const locked = item.day > eventState.unlockedDay;
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = `advent-cell${claimed ? ' claimed' : (locked ? ' locked' : ' ready')}`;
+      const num = document.createElement('strong');
+      num.textContent = locked ? `🔒 ${item.day}` : String(item.day);
+      const sub = document.createElement('small');
+      sub.textContent = claimed ? 'Забрано ✓' : item.label;
+      cell.append(num, sub);
+      if (!claimed && !locked) {
+        cell.addEventListener('click', async () => {
+          if (!authToken) {
+            toast('Войдите через Discord или Google, чтобы открывать адвент-календарь.', true);
+            openLoginScreen();
+            return;
+          }
+          try {
+            const data = await apiFetch('/api/event/advent/claim', {
+              method: 'POST',
+              body: JSON.stringify({ day: item.day })
+            });
+            eventState = data.event;
+            setUser(data.user);
+            toast(`День ${item.day}: получено ${data.reward.label}!`);
+            renderEventTab();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      }
+      advent.append(cell);
+    }
+    host.append(advent);
+  }
+
   function bindEvents() {
 
+    applyWinterSettings();
+    window.addEventListener('resize', () => {
+      const canvas = byId('winter-snow-canvas');
+      if (canvas) resizeWinterCanvas(canvas);
+    });
+    const winterToggleMap = {
+      theme: 'winter-theme-toggle',
+      snow: 'winter-snow-toggle',
+      garland: 'winter-garland-toggle',
+      countdown: 'winter-countdown-toggle',
+      frost: 'winter-frost-toggle',
+      sparkles: 'winter-sparkles-toggle'
+    };
+    for (const [key, id] of Object.entries(winterToggleMap)) {
+      const el = byId(id);
+      if (!el) continue;
+      el.addEventListener('change', (ev) => {
+        if (ev.currentTarget.checked && (key === 'theme' || key === 'snow')) trackEventQuest('daily_winter');
+        setWinterEnabled(key, ev.currentTarget.checked);
+        applyWinterSettings();
+        applyTheme();
+        applyAppearance();
+        refreshHomeIfVisible();
+      });
+    }
+    byId('winter-enable-all')?.addEventListener('click', () => {
+      for (const key of Object.keys(winterKeys)) setWinterEnabled(key, true);
+      trackEventQuest('daily_winter');
+      applyWinterSettings();
+      applyTheme();
+      applyAppearance();
+      refreshHomeIfVisible();
+      toast('Все зимние эффекты включены! ❄');
+    });
+    byId('winter-countdown-title')?.addEventListener('input', (ev) => {
+      const v = ev.currentTarget.value.trim().slice(0, 40);
+      if (v) localStorage.setItem('faronCountdownTitle', v);
+      else localStorage.removeItem('faronCountdownTitle');
+      refreshHomeIfVisible();
+    });
+    byId('winter-countdown-date')?.addEventListener('change', (ev) => {
+      const v = ev.currentTarget.value.trim();
+      if (v) localStorage.setItem('faronCountdownDate', v);
+      else localStorage.removeItem('faronCountdownDate');
+      refreshHomeIfVisible();
+    });
+    byId('winter-countdown-time')?.addEventListener('change', (ev) => {
+      const v = ev.currentTarget.value.trim();
+      if (v) localStorage.setItem('faronCountdownTime', v);
+      else localStorage.removeItem('faronCountdownTime');
+      refreshHomeIfVisible();
+    });
+    byId('winter-countdown-reset')?.addEventListener('click', () => {
+      localStorage.removeItem('faronCountdownTitle');
+      localStorage.removeItem('faronCountdownDate');
+      localStorage.removeItem('faronCountdownTime');
+      applyWinterSettings();
+      refreshHomeIfVisible();
+      toast('Таймер сброшен на Новый год.');
+    });
+    byId('winter-disable-all')?.addEventListener('click', () => {
+      for (const key of Object.keys(winterKeys)) setWinterEnabled(key, false);
+      applyWinterSettings();
+      applyTheme();
+      applyAppearance();
+      refreshHomeIfVisible();
+      toast('Зимние эффекты выключены.');
+    });
     setSidebarCollapsed(localStorage.getItem('faronSidebarCollapsed') === 'true');
     byId('sidebar-toggle').addEventListener('click', () => {
       const collapsed = !document.body.classList.contains('sidebar-collapsed');
@@ -2464,6 +3479,7 @@
           sessions.set(id, { id, url: 'about:blank', title: 'Новая вкладка' });
         }
         tabKeys.set(id, makeTabKey());
+        trackEventQuest('daily_tabs');
         hudTabs.add(id);
         activeSessionId = id;
         renderHUDHome(id);
@@ -2535,6 +3551,18 @@
       } finally {
         button.disabled = false;
       }
+    });
+    byId('open-winter-event')?.addEventListener('click', async () => {
+      openModal('winter-event-modal');
+      renderEventTab();
+      await syncEventState();
+      renderEventTab();
+    });
+    document.querySelectorAll('.event-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeEventTab = btn.dataset.eventTab;
+        renderEventTab();
+      });
     });
     byId('open-profile').addEventListener('click', () => {
       openModal('profile-modal');
@@ -2777,6 +3805,10 @@
       localStorage.removeItem('faronSidebarWallpaper');
       localStorage.removeItem('faronCustomAccent');
       localStorage.removeItem('faronSidebarCollapsed');
+      for (const key of Object.values(winterKeys)) localStorage.removeItem(key);
+      localStorage.removeItem('faronCountdownTitle');
+      localStorage.removeItem('faronCountdownDate');
+      applyWinterSettings();
       setSidebarCollapsed(false);
       updateStartupSettings();
       byId('search-engine-select').value = 'farsearch';
@@ -2893,18 +3925,16 @@
           setAccountRestriction(error.payload.restriction);
         } else if (error.status === 401) {
           authToken = null;
-          browserAccessEnabled = false;
-          await electron.auth.setBrowserAccess(null);
           try {
             await electron.auth.clearToken();
           } catch (clearError) {
             toast(`Не удалось очистить сохранённый токен: ${clearError.message}`, true);
           }
           localStorage.removeItem('faronToken');
+          browserAccessEnabled = await electron.auth.setBrowserAccess('guest');
         } else {
-          browserAccessEnabled = false;
-          await electron.auth.setBrowserAccess(null);
           console.warn('Could not restore FARON account:', error.message);
+          browserAccessEnabled = await electron.auth.setBrowserAccess('guest');
         }
       }
       startAccountStatusPolling();
