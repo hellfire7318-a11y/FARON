@@ -908,17 +908,19 @@
       pointer-events: none;
     }
     .user-avatar-wrap.decor-santa::before {
-      content: "🎅"; position: absolute; top: -11px; left: -6px; font-size: 16px;
-      transform: rotate(-16deg); pointer-events: none; z-index: 2;
-      filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .65));
+      content: ""; position: absolute; top: -14px; left: -5px; width: 34px; height: 25px;
+      background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 48'><defs><linearGradient id='sr' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%23ff3b5c'/><stop offset='55%' stop-color='%23dc2626'/><stop offset='100%' stop-color='%237f1d1d'/></linearGradient><linearGradient id='sf' x1='0' y1='0' x2='0' y2='1'><stop offset='0%' stop-color='%23ffffff'/><stop offset='100%' stop-color='%23cbd5e1'/></linearGradient></defs><path d='M10 34 C12 12 31 4 46 13 C52 17 55 23 56 29 C49 23 43 20 38 22 C35 23 36 30 39 34 Z' fill='url(%23sr)' stroke='%235c0b0b' stroke-width='1.5'/><path d='M16 29 C20 14 33 10 42 15' fill='none' stroke='rgba(255,255,255,0.4)' stroke-width='3' stroke-linecap='round'/><circle cx='55' cy='31' r='6.5' fill='url(%23sf)' stroke='%2394a3b8' stroke-width='1.2'/><path d='M7 33 C7 29 12 27 17 29 C21 26 27 26 31 29 C36 27 42 29 42 34 C42 39 37 42 31 41 C26 43 20 43 16 41 C10 42 7 38 7 33 Z' fill='url(%23sf)' stroke='%2394a3b8' stroke-width='1.2'/></svg>") center/contain no-repeat;
+      transform: rotate(-14deg); transform-origin: 40% 80%; pointer-events: none; z-index: 3;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .75));
       animation: decorSantaBob 2.2s ease-in-out infinite;
     }
     .user-avatar-wrap.decor-santa {
       animation: decorSantaPulse 2.2s ease-in-out infinite;
     }
     .user-avatar-wrap.decor-crown::before {
-      content: "👑"; position: absolute; top: -13px; left: 50%; transform: translateX(-50%);
-      font-size: 15px; pointer-events: none; z-index: 2;
+      content: ""; position: absolute; top: -15px; left: 50%; width: 30px; height: 22px;
+      background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 46'><defs><linearGradient id='cg' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%23fef08a'/><stop offset='40%' stop-color='%23facc15'/><stop offset='80%' stop-color='%23d97706'/><stop offset='100%' stop-color='%2392400e'/></linearGradient></defs><path d='M10 34 L6 14 L21 23 L32 6 L43 23 L58 14 L54 34 Z' fill='%237f1d1d'/><path d='M9 36 L5 13 L21 23 L32 7 L43 23 L59 13 L55 36 Q32 41 9 36 Z' fill='url(%23cg)' stroke='%2378350f' stroke-width='1.6' stroke-linejoin='round'/><path d='M10 32 Q32 36 54 32 L54 36 Q32 40 10 36 Z' fill='%23b45309'/><circle cx='32' cy='28' r='3.6' fill='%23ef4444' stroke='%23fef08a' stroke-width='1'/><circle cx='18' cy='29' r='2.6' fill='%2338bdf8' stroke='%23fef08a' stroke-width='0.8'/><circle cx='46' cy='29' r='2.6' fill='%2310b981' stroke='%23fef08a' stroke-width='0.8'/><circle cx='5' cy='12' r='2.6' fill='%23fef9c3' stroke='%23d97706' stroke-width='0.9'/><circle cx='32' cy='6' r='3.2' fill='%23fef9c3' stroke='%23d97706' stroke-width='0.9'/><circle cx='59' cy='12' r='2.6' fill='%23fef9c3' stroke='%23d97706' stroke-width='0.9'/></svg>") center/contain no-repeat;
+      transform: translateX(-50%); pointer-events: none; z-index: 3;
       animation: decorCrownFloat 2.1s ease-in-out infinite;
     }
     .user-avatar-wrap.decor-crown {
@@ -1066,6 +1068,55 @@
     .advent-cell.ready { border-color: #fde047; background: rgba(250, 204, 21, .12); box-shadow: 0 0 12px rgba(250, 204, 21, .2); }
     .advent-cell.claimed { opacity: .55; border-color: rgba(var(--accent-rgb), .18); cursor: default; }
     .advent-cell.locked { opacity: .4; cursor: default; }
+    .custom-preview-bar {
+      display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 14px;
+      border-radius: 12px; border: 1px solid var(--line);
+      background: rgba(var(--accent-rgb), .06);
+    }
+    .custom-preview-bar .user-avatar-wrap { width: 44px; height: 44px; flex: 0 0 44px; }
+    .custom-preview-bar .user-avatar-wrap img,
+    .custom-preview-bar .user-avatar-wrap .decor-avatar-fallback { width: 38px; height: 38px; }
+    .custom-preview-bar .user-avatar-wrap.decor-santa::before { width: 42px; height: 31px; top: -18px; left: -6px; }
+    .custom-preview-bar .user-avatar-wrap.decor-crown::before { width: 36px; height: 26px; top: -19px; }
+    .custom-preview-meta { display: grid; gap: 3px; }
+    .custom-preview-meta small { color: var(--muted); font-size: 11px; }
+    .mg-grid { display: grid; gap: 12px; }
+    .mg-card {
+      padding: 14px; border-radius: 12px; border: 1px solid var(--line);
+      background: rgba(var(--accent-rgb), .04); display: grid; gap: 10px;
+    }
+    .mg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .mg-head strong { font-size: 13px; color: var(--green-soft); }
+    .mg-badge {
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      border: 1px solid rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .12); color: #fde68a;
+    }
+    .mg-gift-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 260px; }
+    .mg-tile {
+      height: 56px; border-radius: 10px; border: 1px solid var(--line);
+      background: rgba(255, 255, 255, .04); color: var(--text); font-size: 20px; cursor: pointer;
+      transition: transform .12s ease, border-color .15s ease, background .15s ease;
+    }
+    .mg-tile:hover:not(:disabled) { border-color: var(--green); transform: translateY(-1px); }
+    .mg-tile.hit { border-color: #fde047; background: rgba(250, 204, 21, .18); }
+    .mg-tile.miss { opacity: .45; }
+    .mg-memory-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; max-width: 320px; }
+    .mg-reflex-pad {
+      height: 68px; border-radius: 12px; border: 1px dashed var(--line);
+      background: rgba(255, 255, 255, .03); color: var(--muted); font-size: 13px; font-weight: 700;
+      cursor: pointer; transition: background .15s ease, border-color .15s ease, color .15s ease;
+    }
+    .mg-reflex-pad.waiting { border-color: #38bdf8; color: #bae6fd; background: rgba(56, 189, 248, .08); }
+    .mg-reflex-pad.go {
+      border-style: solid; border-color: #fde047; color: #1f1600;
+      background: linear-gradient(135deg, #fde047, #facc15);
+      box-shadow: 0 0 24px rgba(250, 204, 21, .65);
+    }
+    .mg-status { font-size: 11px; color: var(--muted); min-height: 16px; }
+    #customization-modal .modal { width: min(760px, calc(100vw - 36px)); }
+    .settings-side-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .settings-side-row .side-button { justify-content: center; padding-inline: 8px; }
+    @media (max-width: 720px) { .settings-side-row { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -1088,6 +1139,7 @@
     <div class="sidebar-bottom">
       <button id="open-winter-event" class="side-button event-side-btn"><span>🎁 <span class="label">Зимний ивент</span></span><span id="event-cookie-badge" class="event-cookie-pill">0 🍪</span></button>
       <button id="open-profile" class="side-button">◎ <span class="label">Профиль</span></button>
+      <button id="open-customization" class="side-button">🎨 <span class="label">Кастомизация</span></button>
       <button id="open-settings" class="side-button">⚙ <span class="label">Настройки</span></button>
       <div id="user-chip" class="user-chip"><span>Гость</span></div>
     </div>
@@ -1111,6 +1163,17 @@
 
   <main class="content-canvas" id="content-canvas"><div id="hud-root"></div></main>
 
+
+  <div id="customization-modal" class="modal-backdrop"><section class="modal">
+    <header class="modal-header"><h2>КАСТОМИЗАЦИЯ ПРОФИЛЯ 🎨</h2><button class="modal-close" data-close="customization-modal">×</button></header>
+    <div class="modal-body">
+      <div class="event-balance-bar">
+        <span>Ваш баланс: <strong id="custom-balance-text">0 🍪</strong></span>
+        <span style="color:var(--muted)">Украшения и анимированные цвета ника</span>
+      </div>
+      <div id="customization-content"></div>
+    </div>
+  </section></div>
   <div id="winter-event-modal" class="modal-backdrop"><section class="modal">
     <header class="modal-header"><h2>ЗИМНИЙ ИВЕНТ · ПЕЧЕНЬЯ 🍪</h2><button class="modal-close" data-close="winter-event-modal">×</button></header>
     <div class="modal-body">
@@ -1120,6 +1183,7 @@
       </div>
       <div class="event-tabs">
         <button type="button" class="event-tab-btn active" data-event-tab="quests">Квесты</button>
+        <button type="button" class="event-tab-btn" data-event-tab="minigames">Мини-игры</button>
         <button type="button" class="event-tab-btn" data-event-tab="wheel">Колесо удачи (30 🍪)</button>
         <button type="button" class="event-tab-btn" data-event-tab="shop">Магазин и украшения</button>
         <button type="button" class="event-tab-btn" data-event-tab="advent">Адвент-календарь</button>

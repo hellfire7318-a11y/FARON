@@ -2734,6 +2734,11 @@
     { id: 'aurora', name: 'Северное сияние', price: 240 },
     { id: 'crystal', name: 'Снежинка-аура', price: 200 }
   ];
+  const EVENT_MINIGAMES = [
+    { id: 'gift_hunt', title: 'Поймай подарок', reward: 12, maxPerDay: 5 },
+    { id: 'memory_pairs', title: 'Зимняя память', reward: 18, maxPerDay: 5 },
+    { id: 'reflex_flake', title: 'Быстрая реакция', reward: 10, maxPerDay: 5 }
+  ];
   const EVENT_QUESTS = [
     { id: 'daily_search', title: 'Сделай 3 веб-поиска', target: 3, reward: 15 },
     { id: 'daily_images', title: 'Найди картинки / GIF 2 раза', target: 2, reward: 15 },
@@ -2778,6 +2783,7 @@
     ownedNickColors: [],
     activeNickColor: null,
     claimedToday: [],
+    minigameToday: {},
     adventClaimed: [],
     unlockedDay: new Date().getMonth() === 11 ? new Date().getDate() : 31
   };
@@ -2811,6 +2817,8 @@
     if (badge) badge.textContent = `${cookies} 🍪`;
     const balText = byId('event-balance-text');
     if (balText) balText.textContent = `${cookies} 🍪`;
+    const customBal = byId('custom-balance-text');
+    if (customBal) customBal.textContent = `${cookies} 🍪`;
     const hint = byId('event-account-hint');
     if (hint) {
       hint.textContent = authToken
@@ -2879,6 +2887,423 @@
     ctx.textBaseline = 'middle';
     ctx.fillText('❄', 0, 1);
     ctx.restore();
+  }
+
+  async function claimMinigameWin(gameId, onDone) {
+    if (!authToken) {
+      toast('Победа! Войдите через Discord или Google, чтобы получать печенья.', 'warn');
+      if (onDone) onDone(false);
+      return;
+    }
+    try {
+      const res = await apiFetch('/api/event/minigame/win', {
+        method: 'POST',
+        body: JSON.stringify({ id: gameId })
+      });
+      eventState = res.event;
+      setUser(res.user);
+      toast(`Победа в мини-игре! +${res.reward} 🍪`);
+      if (onDone) onDone(true, res);
+    } catch (err) {
+      toast(err.message, true);
+      if (onDone) onDone(false);
+    }
+  }
+
+  function renderMinigamesTab(host) {
+    const mgToday = eventState.minigameToday && typeof eventState.minigameToday === 'object'
+      ? eventState.minigameToday
+      : {};
+    const grid = document.createElement('div');
+    grid.className = 'mg-grid';
+
+    const giftGame = EVENT_MINIGAMES[0];
+    const giftWins = Number(mgToday[giftGame.id] || 0);
+    const giftCard = document.createElement('div');
+    giftCard.className = 'mg-card';
+    const giftHead = document.createElement('div');
+    giftHead.className = 'mg-head';
+    giftHead.innerHTML = `<strong>🎁 ${giftGame.title}</strong><span class="mg-badge">+${giftGame.reward} 🍪 · ${giftWins}/${giftGame.maxPerDay}</span>`;
+    const giftStatus = document.createElement('div');
+    giftStatus.className = 'mg-status';
+    giftStatus.textContent = 'Найди спрятанный подарок за 3 попытки.';
+    const giftBoard = document.createElement('div');
+    giftBoard.className = 'mg-gift-grid';
+    const giftRestart = document.createElement('button');
+    giftRestart.type = 'button';
+    giftRestart.textContent = 'Играть снова';
+    let giftTarget = Math.floor(Math.random() * 9);
+    let giftTries = 3;
+    let giftLocked = false;
+    function setupGiftBoard() {
+      giftTarget = Math.floor(Math.random() * 9);
+      giftTries = 3;
+      giftLocked = false;
+      giftStatus.textContent = 'Найди спрятанный подарок за 3 попытки.';
+      giftBoard.replaceChildren();
+      for (let i = 0; i < 9; i += 1) {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'mg-tile';
+        tile.textContent = '❄';
+        tile.addEventListener('click', () => {
+          if (giftLocked || tile.disabled) return;
+          tile.disabled = true;
+          if (i === giftTarget) {
+            giftLocked = true;
+            tile.textContent = '🎁';
+            tile.classList.add('hit');
+            giftStatus.textContent = 'Нашёл подарок!';
+            claimMinigameWin(giftGame.id, () => renderEventTab());
+          } else {
+            giftTries -= 1;
+            tile.textContent = '·';
+            tile.classList.add('miss');
+            if (giftTries <= 0) {
+              giftLocked = true;
+              giftStatus.textContent = 'Попытки кончились — попробуй ещё раз!';
+              const rightBtn = giftBoard.children[giftTarget];
+              if (rightBtn) { rightBtn.textContent = '🎁'; rightBtn.classList.add('hit'); }
+            } else {
+              giftStatus.textContent = `Мимо! Осталось попыток: ${giftTries}.`;
+            }
+          }
+        });
+        giftBoard.append(tile);
+      }
+    }
+    setupGiftBoard();
+    giftRestart.addEventListener('click', setupGiftBoard);
+    giftCard.append(giftHead, giftStatus, giftBoard, giftRestart);
+    grid.append(giftCard);
+
+    const memGame = EVENT_MINIGAMES[1];
+    const memWins = Number(mgToday[memGame.id] || 0);
+    const memCard = document.createElement('div');
+    memCard.className = 'mg-card';
+    const memHead = document.createElement('div');
+    memHead.className = 'mg-head';
+    memHead.innerHTML = `<strong>🧠 ${memGame.title}</strong><span class="mg-badge">+${memGame.reward} 🍪 · ${memWins}/${memGame.maxPerDay}</span>`;
+    const memStatus = document.createElement('div');
+    memStatus.className = 'mg-status';
+    memStatus.textContent = 'Открой все 4 зимние пары карточек.';
+    const memBoard = document.createElement('div');
+    memBoard.className = 'mg-memory-grid';
+    const memRestart = document.createElement('button');
+    memRestart.type = 'button';
+    memRestart.textContent = 'Перемешать';
+    function setupMemBoard() {
+      const icons = ['❄', '❄', '🎄', '🎄', '🎁', '🎁', '⭐', '⭐'].sort(() => Math.random() - 0.5);
+      let flipped = [];
+      let matched = 0;
+      let busy = false;
+      memStatus.textContent = 'Открой все 4 зимние пары карточек.';
+      memBoard.replaceChildren();
+      icons.forEach((sym) => {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'mg-tile';
+        tile.textContent = '?';
+        tile.addEventListener('click', () => {
+          if (busy || tile.disabled || flipped.some((f) => f.tile === tile)) return;
+          tile.textContent = sym;
+          flipped.push({ tile, sym });
+          if (flipped.length === 2) {
+            busy = true;
+            const [a, b] = flipped;
+            if (a.sym === b.sym) {
+              a.tile.disabled = true;
+              b.tile.disabled = true;
+              a.tile.classList.add('hit');
+              b.tile.classList.add('hit');
+              flipped = [];
+              busy = false;
+              matched += 1;
+              if (matched === 4) {
+                memStatus.textContent = 'Все пары найдены!';
+                claimMinigameWin(memGame.id, () => renderEventTab());
+              }
+            } else {
+              window.setTimeout(() => {
+                a.tile.textContent = '?';
+                b.tile.textContent = '?';
+                flipped = [];
+                busy = false;
+              }, 520);
+            }
+          }
+        });
+        memBoard.append(tile);
+      });
+    }
+    setupMemBoard();
+    memRestart.addEventListener('click', setupMemBoard);
+    memCard.append(memHead, memStatus, memBoard, memRestart);
+    grid.append(memCard);
+
+    const refGame = EVENT_MINIGAMES[2];
+    const refWins = Number(mgToday[refGame.id] || 0);
+    const refCard = document.createElement('div');
+    refCard.className = 'mg-card';
+    const refHead = document.createElement('div');
+    refHead.className = 'mg-head';
+    refHead.innerHTML = `<strong>⚡ ${refGame.title}</strong><span class="mg-badge">+${refGame.reward} 🍪 · ${refWins}/${refGame.maxPerDay}</span>`;
+    const refStatus = document.createElement('div');
+    refStatus.className = 'mg-status';
+    refStatus.textContent = 'Нажми «Старт», дождись золотого цвета и кликни быстрее 450 мс!';
+    const refPad = document.createElement('button');
+    refPad.type = 'button';
+    refPad.className = 'mg-reflex-pad';
+    refPad.textContent = 'Старт реакции';
+    let refState = 'idle';
+    let refTimer = null;
+    let refStartAt = 0;
+    refPad.addEventListener('click', () => {
+      if (refState === 'idle') {
+        refState = 'waiting';
+        refPad.className = 'mg-reflex-pad waiting';
+        refPad.textContent = 'Жди золотой сигнал...';
+        const delay = 1100 + Math.random() * 1900;
+        refTimer = window.setTimeout(() => {
+          refState = 'go';
+          refStartAt = performance.now();
+          refPad.className = 'mg-reflex-pad go';
+          refPad.textContent = 'ЖМИ СЕЙЧАС!';
+        }, delay);
+      } else if (refState === 'waiting') {
+        if (refTimer) window.clearTimeout(refTimer);
+        refState = 'idle';
+        refPad.className = 'mg-reflex-pad';
+        refPad.textContent = 'Рано! Нажми снова';
+        refStatus.textContent = 'Слишком рано — дождись золотого сигнала.';
+      } else if (refState === 'go') {
+        const ms = Math.round(performance.now() - refStartAt);
+        refState = 'idle';
+        refPad.className = 'mg-reflex-pad';
+        refPad.textContent = `Твоё время: ${ms} мс · Ещё раз`;
+        if (ms <= 450) {
+          refStatus.textContent = `Отличная реакция (${ms} мс)!`;
+          claimMinigameWin(refGame.id, () => renderEventTab());
+        } else {
+          refStatus.textContent = `Почти (${ms} мс) — нужно быстрее 450 мс.`;
+        }
+      }
+    });
+    refCard.append(refHead, refStatus, refPad);
+    grid.append(refCard);
+
+    host.append(grid);
+  }
+
+  function renderCosmeticsPanel(host, onChanged) {
+    const ownedDecorations = Array.isArray(eventState.ownedDecorations) ? eventState.ownedDecorations : [];
+    const ownedColors = Array.isArray(eventState.ownedNickColors) ? eventState.ownedNickColors : [];
+
+    const decorHeader = document.createElement('div');
+    decorHeader.className = 'event-section-title';
+    decorHeader.textContent = 'Украшения на аватар';
+    host.append(decorHeader);
+
+    const grid = document.createElement('div');
+    grid.className = 'event-shop-grid';
+    for (const decor of EVENT_DECORATIONS) {
+      const owned = ownedDecorations.includes(decor.id);
+      const equipped = eventState.activeDecoration === decor.id;
+      const card = document.createElement('div');
+      card.className = 'event-shop-card';
+      const previewWrap = document.createElement('span');
+      previewWrap.className = `user-avatar-wrap decor-${decor.id}`;
+      if (currentUser && currentUser.avatar) {
+        const img = document.createElement('img');
+        img.src = currentUser.avatar;
+        img.alt = '';
+        previewWrap.append(img);
+      } else {
+        const fb = document.createElement('span');
+        fb.className = 'decor-avatar-fallback';
+        fb.textContent = currentUser ? currentUser.username.slice(0, 1).toUpperCase() : 'F';
+        previewWrap.append(fb);
+      }
+      const title = document.createElement('strong');
+      title.textContent = decor.name;
+      const sub = document.createElement('small');
+      sub.textContent = owned ? (equipped ? 'Надето на аватар' : 'В коллекции') : `${decor.price} 🍪 или с колеса`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      if (equipped) {
+        btn.textContent = 'Снять';
+        btn.addEventListener('click', async () => {
+          try {
+            const data = await apiFetch('/api/event/decorations/equip', {
+              method: 'POST',
+              body: JSON.stringify({ id: null })
+            });
+            eventState = data.event;
+            setUser(data.user);
+            onChanged();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      } else if (owned) {
+        btn.textContent = 'Надеть';
+        btn.className = 'primary-button';
+        btn.addEventListener('click', async () => {
+          try {
+            const data = await apiFetch('/api/event/decorations/equip', {
+              method: 'POST',
+              body: JSON.stringify({ id: decor.id })
+            });
+            eventState = data.event;
+            setUser(data.user);
+            toast(`Украшение «${decor.name}» надето!`);
+            onChanged();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      } else {
+        btn.textContent = `Купить ${decor.price} 🍪`;
+        btn.addEventListener('click', async () => {
+          if (!authToken) {
+            toast('Войдите через Discord или Google, чтобы покупать украшения.', true);
+            openLoginScreen();
+            return;
+          }
+          try {
+            const data = await apiFetch('/api/event/decorations/buy', {
+              method: 'POST',
+              body: JSON.stringify({ id: decor.id })
+            });
+            eventState = data.event;
+            setUser(data.user);
+            toast(`Куплено и надето: «${decor.name}»!`);
+            onChanged();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      }
+      card.append(previewWrap, title, sub, btn);
+      grid.append(card);
+    }
+    host.append(grid);
+
+    const nickHeader = document.createElement('div');
+    nickHeader.className = 'event-section-title';
+    nickHeader.textContent = 'Анимированные цвета ника';
+    host.append(nickHeader);
+
+    const nickGrid = document.createElement('div');
+    nickGrid.className = 'event-shop-grid';
+    for (const nc of EVENT_NICK_COLORS) {
+      const owned = ownedColors.includes(nc.id);
+      const equipped = eventState.activeNickColor === nc.id;
+      const card = document.createElement('div');
+      card.className = 'event-shop-card';
+      const preview = document.createElement('div');
+      preview.className = `event-nick-preview user-nick nick-${nc.id}`;
+      preview.textContent = currentUser ? currentUser.username : 'FARON';
+      const title = document.createElement('strong');
+      title.textContent = nc.name;
+      const sub = document.createElement('small');
+      sub.textContent = owned ? (equipped ? 'Активный цвет ника' : 'В коллекции') : `${nc.price} 🍪 или с колеса`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      if (equipped) {
+        btn.textContent = 'Снять';
+        btn.addEventListener('click', async () => {
+          try {
+            const data = await apiFetch('/api/event/nick-colors/equip', {
+              method: 'POST',
+              body: JSON.stringify({ id: null })
+            });
+            eventState = data.event;
+            setUser(data.user);
+            onChanged();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      } else if (owned) {
+        btn.textContent = 'Надеть';
+        btn.className = 'primary-button';
+        btn.addEventListener('click', async () => {
+          try {
+            const data = await apiFetch('/api/event/nick-colors/equip', {
+              method: 'POST',
+              body: JSON.stringify({ id: nc.id })
+            });
+            eventState = data.event;
+            setUser(data.user);
+            toast(`Цвет ника «${nc.name}» применён!`);
+            onChanged();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      } else {
+        btn.textContent = `Купить ${nc.price} 🍪`;
+        btn.addEventListener('click', async () => {
+          if (!authToken) {
+            toast('Войдите через Discord или Google, чтобы покупать цвета ника.', true);
+            openLoginScreen();
+            return;
+          }
+          try {
+            const data = await apiFetch('/api/event/nick-colors/buy', {
+              method: 'POST',
+              body: JSON.stringify({ id: nc.id })
+            });
+            eventState = data.event;
+            setUser(data.user);
+            toast(`Куплен и применён цвет ника «${nc.name}»!`);
+            onChanged();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      }
+      card.append(preview, title, sub, btn);
+      nickGrid.append(card);
+    }
+    host.append(nickGrid);
+  }
+
+  function renderCustomizationModal() {
+    const host = byId('customization-content');
+    if (!host) return;
+    updateEventCookieBadge();
+    host.replaceChildren();
+    const previewBar = document.createElement('div');
+    previewBar.className = 'custom-preview-bar';
+    const wrap = document.createElement('span');
+    const decorCls = currentUser && currentUser.activeDecoration ? ` decor-${currentUser.activeDecoration}` : '';
+    wrap.className = `user-avatar-wrap${decorCls}`;
+    if (currentUser && currentUser.avatar) {
+      const img = document.createElement('img');
+      img.src = currentUser.avatar;
+      img.alt = '';
+      wrap.append(img);
+    } else {
+      const fb = document.createElement('span');
+      fb.className = 'decor-avatar-fallback';
+      fb.textContent = currentUser ? currentUser.username.slice(0, 1).toUpperCase() : 'F';
+      wrap.append(fb);
+    }
+    const meta = document.createElement('div');
+    meta.className = 'custom-preview-meta';
+    const nameEl = document.createElement('span');
+    const nickCls = currentUser && currentUser.activeNickColor ? ` nick-${currentUser.activeNickColor}` : '';
+    nameEl.className = `user-nick${nickCls}`;
+    nameEl.style.fontSize = '15px';
+    nameEl.textContent = currentUser ? currentUser.username : 'Гостевой режим';
+    const hint = document.createElement('small');
+    hint.textContent = currentUser ? 'Так твой профиль выглядит в боковой панели' : 'Войдите, чтобы сохранять украшения и цвета ника';
+    meta.append(nameEl, hint);
+    previewBar.append(wrap, meta);
+    host.append(previewBar);
+    renderCosmeticsPanel(host, renderCustomizationModal);
   }
 
   function renderEventTab() {
@@ -2950,6 +3375,11 @@
         list.append(card);
       }
       host.append(list);
+      return;
+    }
+
+    if (activeEventTab === 'minigames') {
+      renderMinigamesTab(host);
       return;
     }
 
@@ -3551,6 +3981,12 @@
       } finally {
         button.disabled = false;
       }
+    });
+    byId('open-customization')?.addEventListener('click', async () => {
+      openModal('customization-modal');
+      renderCustomizationModal();
+      await syncEventState();
+      renderCustomizationModal();
     });
     byId('open-winter-event')?.addEventListener('click', async () => {
       openModal('winter-event-modal');

@@ -136,7 +136,8 @@ const users = new Map((Array.isArray(storedData.users) ? storedData.users : [])
     adventClaimed: Array.isArray(user.adventClaimed)
       ? Array.from(new Set(user.adventClaimed.filter((d) => Number.isInteger(d) && d >= 1 && d <= 31)))
       : [],
-    questClaims: user.questClaims && typeof user.questClaims === 'object' ? user.questClaims : {}
+    questClaims: user.questClaims && typeof user.questClaims === 'object' ? user.questClaims : {},
+    minigameClaims: user.minigameClaims && typeof user.minigameClaims === 'object' ? user.minigameClaims : {}
   }]));
 const accessTokens = new Map((Array.isArray(storedData.sessions) ? storedData.sessions : [])
   .filter((entry) => Array.isArray(entry) && /^[a-f0-9]{64}$/i.test(entry[0]) &&
@@ -296,7 +297,8 @@ function findOrCreateUser(profile, provider) {
     ownedNickColors: [],
     activeNickColor: null,
     adventClaimed: [],
-    questClaims: {}
+    questClaims: {},
+    minigameClaims: {}
   };
   user.username = profile.username || profile.displayName || user.username;
   user.avatar = profile.avatar
@@ -1949,6 +1951,12 @@ const EVENT_QUESTS = [
   { id: 'daily_winter', title: 'Включи зимнюю тему или снег', target: 1, reward: 10 }
 ];
 const EVENT_QUEST_MAP = new Map(EVENT_QUESTS.map((q) => [q.id, q]));
+const EVENT_MINIGAMES = [
+  { id: 'gift_hunt', title: 'Поймай подарок', reward: 12, maxPerDay: 5 },
+  { id: 'memory_pairs', title: 'Зимняя память', reward: 18, maxPerDay: 5 },
+  { id: 'reflex_flake', title: 'Быстрая реакция', reward: 10, maxPerDay: 5 }
+];
+const EVENT_MINIGAME_MAP = new Map(EVENT_MINIGAMES.map((g) => [g.id, g]));
 const WHEEL_SEGMENTS = [
   { id: 'prem25', label: 'Premium 25 дн.', weight: 1, type: 'premium', days: 25 },
   { id: 'decor', label: 'Украшение', weight: 12, type: 'decoration' },
@@ -1981,6 +1989,7 @@ function ensureUserEventFields(user) {
   }
   if (!Array.isArray(user.adventClaimed)) user.adventClaimed = [];
   if (!user.questClaims || typeof user.questClaims !== 'object') user.questClaims = {};
+  if (!user.minigameClaims || typeof user.minigameClaims !== 'object') user.minigameClaims = {};
 }
 
 function grantTimedPremiumDays(user, days) {
@@ -1995,6 +2004,9 @@ function buildEventState(user) {
   ensureUserEventFields(user);
   const todayKey = new Date().toISOString().slice(0, 10);
   const claimedToday = Array.isArray(user.questClaims[todayKey]) ? user.questClaims[todayKey] : [];
+  const minigameToday = user.minigameClaims[todayKey] && typeof user.minigameClaims[todayKey] === 'object'
+    ? user.minigameClaims[todayKey]
+    : {};
   const now = new Date();
   const isDec = now.getMonth() === 11;
   const unlockedDay = isDec ? now.getDate() : 31;
@@ -2005,6 +2017,7 @@ function buildEventState(user) {
     ownedNickColors: user.ownedNickColors,
     activeNickColor: user.activeNickColor,
     claimedToday,
+    minigameToday,
     adventClaimed: user.adventClaimed,
     unlockedDay,
     todayKey
@@ -2013,6 +2026,31 @@ function buildEventState(user) {
 
 app.get('/api/event/state', authUser, (req, res) => {
   res.json({ event: buildEventState(req.faronUser), user: publicUser(req.faronUser) });
+});
+
+app.post('/api/event/minigame/win', authUser, (req, res) => {
+  const user = req.faronUser;
+  ensureUserEventFields(user);
+  const gameId = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+  const game = EVENT_MINIGAME_MAP.get(gameId);
+  if (!game) {
+    res.status(400).json({ error: 'Мини-игра не найдена.' });
+    return;
+  }
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayMap = user.minigameClaims[todayKey] && typeof user.minigameClaims[todayKey] === 'object'
+    ? { ...user.minigameClaims[todayKey] }
+    : {};
+  const wins = Number.isInteger(todayMap[gameId]) ? todayMap[gameId] : 0;
+  if (wins >= game.maxPerDay) {
+    res.status(400).json({ error: `Лимит побед на сегодня исчерпан (${game.maxPerDay}/${game.maxPerDay}).` });
+    return;
+  }
+  todayMap[gameId] = wins + 1;
+  user.minigameClaims = { [todayKey]: todayMap };
+  user.cookies += game.reward;
+  persistStore();
+  res.json({ reward: game.reward, wins: todayMap[gameId], event: buildEventState(user), user: publicUser(user) });
 });
 
 app.post('/api/event/quest/claim', authUser, (req, res) => {
