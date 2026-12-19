@@ -1002,10 +1002,18 @@
     if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     if (authToken) headers.set('Authorization', `Bearer ${authToken
 }`);
-    const signal = options.signal || AbortSignal.timeout(20000);
-    const response = await fetch(`${API_BASE
-}${route
-}`, { ...options, headers, signal });
+    const signal = options.signal || AbortSignal.timeout(65000);
+    let response;
+    try {
+      response = await fetch(`${API_BASE}${route}`, { ...options, headers, signal });
+    } catch (fetchErr) {
+      if (fetchErr && (fetchErr.name === 'TimeoutError' || fetchErr.name === 'AbortError')) {
+        const err = new Error('Сервер Render долго просыпается (таймаут). Попробуйте ещё раз через пару секунд.');
+        err.code = 'TIMEOUT';
+        throw err;
+      }
+      throw fetchErr;
+    }
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       const fallbackMsg = response.status === 404 && String(route).startsWith('/api/event/')
@@ -2785,7 +2793,7 @@
     claimedToday: [],
     minigameToday: {},
     adventClaimed: [],
-    unlockedDay: new Date().getMonth() === 11 ? new Date().getDate() : 31
+    unlockedDay: new Date().getMonth() === 11 ? new Date().getDate() : 0
   };
 
   function getTodayKey() {
@@ -3666,20 +3674,40 @@
     }
 
     const advent = document.createElement('div');
+    const adventNote = document.createElement('div');
+    adventNote.className = 'advent-note';
+    adventNote.textContent = 'Адвент-календарь открывается 20 декабря. Награду можно забрать только день в день — пропущенные дни сгорают.';
+    host.append(adventNote);
+    const currentDay = Number(eventState.unlockedDay || 0);
     advent.className = 'event-advent-grid';
-    for (const item of ADVENT_REWARDS) {
+    for (const item of ADVENT_REWARDS.filter((r) => r.day >= 20)) {
       const claimed = authToken && eventState.adventClaimed.includes(item.day);
-      const locked = item.day > eventState.unlockedDay;
+      const beforeStart = currentDay < 20;
+      const missed = !beforeStart && !claimed && item.day < currentDay;
+      const future = beforeStart || item.day > currentDay;
+      const canClaim = !claimed && !beforeStart && item.day === currentDay;
       const cell = document.createElement('button');
       cell.type = 'button';
-      cell.className = `advent-cell${claimed ? ' claimed' : (locked ? ' locked' : ' ready')}`;
+      cell.className = `advent-cell${claimed ? ' claimed' : (missed ? ' missed' : (future ? ' locked' : ' ready'))}`;
       const num = document.createElement('strong');
-      num.textContent = locked ? `🔒 ${item.day}` : String(item.day);
+      num.textContent = (future && !claimed) ? `🔒 ${item.day}` : String(item.day);
       const sub = document.createElement('small');
-      sub.textContent = claimed ? 'Забрано ✓' : item.label;
+      sub.textContent = claimed ? 'Забрано ✓' : (missed ? 'Пропущено' : item.label);
       cell.append(num, sub);
-      if (!claimed && !locked) {
+      if (!claimed) {
         cell.addEventListener('click', async () => {
+          if (beforeStart) {
+            toast('Адвент-календарь откроется 20 декабря.', true);
+            return;
+          }
+          if (missed) {
+            toast('Вы пропустили этот день — забрать награду уже нельзя.', true);
+            return;
+          }
+          if (!canClaim) {
+            toast('Этот день ещё не наступил.', true);
+            return;
+          }
           if (!authToken) {
             toast('Войдите через Discord или Google, чтобы открывать адвент-календарь.', true);
             openLoginScreen();

@@ -2009,7 +2009,7 @@ function buildEventState(user) {
     : {};
   const now = new Date();
   const isDec = now.getMonth() === 11;
-  const unlockedDay = isDec ? now.getDate() : 31;
+  const unlockedDay = isDec ? now.getDate() : 0;
   return {
     cookies: user.cookies,
     ownedDecorations: user.ownedDecorations,
@@ -2227,14 +2227,22 @@ app.post('/api/event/advent/claim', authUser, (req, res) => {
   const user = req.faronUser;
   ensureUserEventFields(user);
   const day = Number(req.body?.day);
-  if (!Number.isInteger(day) || day < 1 || day > 31) {
-    res.status(400).json({ error: 'Некорректный день календаря.' });
+  if (!Number.isInteger(day) || day < 20 || day > 31) {
+    res.status(400).json({ error: 'Адвент-календарь доступен только с 20 по 31 декабря.' });
     return;
   }
   const now = new Date();
-  const unlockedDay = now.getMonth() === 11 ? now.getDate() : 31;
-  if (day > unlockedDay) {
-    res.status(400).json({ error: 'Этот день ещё закрыт.' });
+  const currentDay = now.getMonth() === 11 ? now.getDate() : 0;
+  if (currentDay < 20) {
+    res.status(400).json({ error: 'Адвент-календарь откроется 20 декабря.' });
+    return;
+  }
+  if (day < currentDay) {
+    res.status(400).json({ error: 'Вы пропустили этот день — забрать награду уже нельзя.' });
+    return;
+  }
+  if (day > currentDay) {
+    res.status(400).json({ error: 'Этот день ещё не наступил.' });
     return;
   }
   if (user.adventClaimed.includes(day)) {
