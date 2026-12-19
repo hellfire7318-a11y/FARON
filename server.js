@@ -181,6 +181,30 @@ let forceUpdatePayload = storedData.forceUpdatePayload && typeof storedData.forc
 const presenceUsers = new Map();
 const presenceGuests = new Map();
 const PRESENCE_TTL_MS = 90000;
+const installsMap = new Map(
+  Array.isArray(storedData.installs)
+    ? storedData.installs.filter((item) => item && typeof item.deviceId === 'string').map((item) => [item.deviceId, item])
+    : []
+);
+function upsertInstall(deviceId, meta) {
+  if (!deviceId) return;
+  const now = Date.now();
+  const prev = installsMap.get(deviceId);
+  const isNewSession = Boolean(meta.isLaunch) || !prev || (now - (prev.lastSeenAt || 0) > 5 * 60 * 1000);
+  installsMap.set(deviceId, {
+    deviceId,
+    firstSeenAt: prev ? prev.firstSeenAt : now,
+    lastSeenAt: now,
+    launchCount: prev ? ((Number(prev.launchCount) || 1) + (isNewSession ? 1 : 0)) : 1,
+    appVersion: meta.appVersion || prev?.appVersion || '',
+    platform: meta.platform || prev?.platform || '',
+    userId: meta.userId || prev?.userId || null,
+    username: meta.username || prev?.username || ''
+  });
+  if (isNewSession) {
+    try { persistStore(); } catch {}
+  }
+}
 function prunePresence() {
   const now = Date.now();
   for (const [uid, rec] of presenceUsers.entries()) {
@@ -215,6 +239,7 @@ function persistStore() {
     premiumKeys: premiumKeys.slice(-500),
     redeemedKeys: Array.from(redeemedKeys).slice(-1000),
     forceUpdatePayload,
+    installs: Array.from(installsMap.values()).slice(-5000),
     schemaVersion: 1,
     legacyMigrated: storedData.legacyMigrated === true
   };
@@ -2444,7 +2469,94 @@ app.post('/api/premium/redeem', authUser, (req, res) => {
   res.json({ user: publicUser(req.faronUser) });
 });
 
+let lastDiscordSyncAt = 0;
+async function syncDiscordMembersIntoStore(force = false) {
+  if (!force && Date.now() - lastDiscordSyncAt < 30000) return;
+  const botToken = getConfiguredEnv('DISCORD_BOT_TOKEN');
+  if (!botToken) return;
+  lastDiscordSyncAt = Date.now();
+  const guildId = getConfiguredEnv('DISCORD_GUILD_ID') || '1556304495351169175';
+  const premiumRoleId = getConfiguredEnv('DISCORD_PREMIUM_ROLE_ID') || '1570643066816176251';
+  const supportRoleId = getConfiguredEnv('DISCORD_SUPPORT_ROLE_ID') || DISCORD_SUPPORT_ROLE_ID;
+  try {
+    let after = '0';
+    let changed = false;
+    for (let page = 0; page < 5; page += 1) {
+      const response = await httpFetch(
+        `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members?limit=1000&after=${encodeURIComponent(after)}`,
+        {
+          headers: {
+            Authorization: `Bot ${botToken}`,
+            'User-Agent': 'DiscordBot (https://github.com/hellfire7318-a11y/FARON, 1.0)'
+          },
+          signal: AbortSignal.timeout(10000)
+        }
+      );
+      if (!response.ok) break;
+      const members = await response.json();
+      if (!Array.isArray(members) || !members.length) break;
+      for (const member of members) {
+        if (!member?.user?.id) continue;
+        after = String(member.user.id);
+        if (member.user.bot) continue;
+        const id = String(member.user.id);
+        const existing = users.get(id);
+        const pRole = hasPremiumRole(member, premiumRoleId);
+        const sRole = hasSupportRole(member, supportRoleId);
+        const boost = Boolean(member.premium_since);
+        const timeoutUntil = member.communication_disabled_until && Date.parse(member.communication_disabled_until) > Date.now()
+          ? member.communication_disabled_until
+          : null;
+        if (existing) {
+          existing.premiumRole = pRole;
+          existing.supportRole = sRole;
+          existing.boosting = boost;
+          existing.discordPremiumSync = pRole || boost ? 'active' : 'role-missing';
+          if (timeoutUntil) {
+            existing.mutedUntil = timeoutUntil;
+            existing.muteSource = 'discord';
+            existing.muteReason = 'Тайм-аут на сервере Discord.';
+          } else if (existing.muteSource === 'discord') {
+            existing.mutedUntil = null;
+            existing.muteSource = null;
+            existing.muteReason = '';
+          }
+          changed = true;
+        } else {
+          users.set(id, {
+            id,
+            provider: 'discord',
+            username: String(member.nick || member.user.global_name || member.user.username || 'User').slice(0, 40),
+            avatar: member.user.avatar ? `https://cdn.discordapp.com/avatars/${id}/${member.user.avatar}.png` : '',
+            status: 'active',
+            banReason: '',
+            bannedUntil: null,
+            roleOverride: null,
+            warnings: [],
+            mutedUntil: timeoutUntil,
+            muteSource: timeoutUntil ? 'discord' : null,
+            muteReason: timeoutUntil ? 'Тайм-аут на сервере Discord.' : '',
+            premiumGrantedByAdmin: false,
+            premiumRole: pRole,
+            supportRole: sRole,
+            boosting: boost,
+            discordPremiumSync: pRole || boost ? 'active' : 'role-missing',
+            aiLimit: null
+          });
+          changed = true;
+        }
+      }
+      if (members.length < 1000) break;
+    }
+    if (changed) persistStore();
+  } catch (error) {
+    console.warn(`Could not sync Discord members: ${error.message}`);
+  }
+}
+
 app.get('/api/admin/users', authUser, staffOnly, async (_req, res) => {
+  await syncDiscordMembersIntoStore(true);
+  if (false) {
   const botToken = getConfiguredEnv('DISCORD_BOT_TOKEN');
   const guildId = getConfiguredEnv('DISCORD_GUILD_ID') || '1556304495351169175';
   const premiumRoleId = getConfiguredEnv('DISCORD_PREMIUM_ROLE_ID') || '1570643066816176251';
@@ -2525,6 +2637,7 @@ app.get('/api/admin/users', authUser, staffOnly, async (_req, res) => {
     } catch (error) {
       console.warn(`Could not sync Discord members: ${error.message}`);
     }
+  }
   }
 
   res.json({
@@ -2764,11 +2877,15 @@ app.post('/api/presence/ping', optionalAuthUser, (req, res) => {
   const now = Date.now();
   const appVersion = String(req.body?.appVersion || '').trim().slice(0, 24);
   const platform = String(req.body?.platform || '').trim().slice(0, 24);
+  const deviceId = String(req.body?.deviceId || req.body?.guestId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+  const isLaunch = Boolean(req.body?.isLaunch);
   if (req.user && req.user.id) {
+    if (deviceId) presenceGuests.delete(deviceId);
     const uid = String(req.user.id);
     const prev = presenceUsers.get(uid);
     const rec = {
       userId: uid,
+      deviceId: deviceId || prev?.deviceId || '',
       startedAt: prev ? prev.startedAt : now,
       lastSeenAt: now,
       appVersion: appVersion || prev?.appVersion || '',
@@ -2777,19 +2894,26 @@ app.post('/api/presence/ping', optionalAuthUser, (req, res) => {
     presenceUsers.set(uid, rec);
     const target = users.get(uid);
     if (target) target.lastSeenAt = now;
+    upsertInstall(deviceId || `u_${uid}`, {
+      appVersion,
+      platform,
+      userId: uid,
+      username: target?.username || req.user.username || '',
+      isLaunch
+    });
     res.json({ ok: true, kind: 'user' });
     return;
   }
-  const rawGuestId = String(req.body?.guestId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
-  if (rawGuestId) {
-    const prev = presenceGuests.get(rawGuestId);
-    presenceGuests.set(rawGuestId, {
-      guestId: rawGuestId,
+  if (deviceId) {
+    const prev = presenceGuests.get(deviceId);
+    presenceGuests.set(deviceId, {
+      guestId: deviceId,
       startedAt: prev ? prev.startedAt : now,
       lastSeenAt: now,
       appVersion: appVersion || prev?.appVersion || '',
       platform: platform || prev?.platform || ''
     });
+    upsertInstall(deviceId, { appVersion, platform, isLaunch });
   }
   res.json({ ok: true, kind: 'guest' });
 });
@@ -2837,17 +2961,39 @@ app.get('/api/admin/overview', authUser, adminOnly, (_req, res) => {
   }));
   guests.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
 
+  const installs = Array.from(installsMap.values(), (item) => {
+    const online = Boolean(
+      presenceGuests.has(item.deviceId) ||
+      (item.userId && presenceUsers.has(String(item.userId)))
+    );
+    return {
+      deviceId: item.deviceId,
+      label: item.username || `Устройство #${String(item.deviceId).slice(-4).toUpperCase()}`,
+      userId: item.userId || null,
+      username: item.username || '',
+      firstSeenAt: item.firstSeenAt || null,
+      lastSeenAt: item.lastSeenAt || null,
+      launchCount: Number(item.launchCount) || 1,
+      appVersion: item.appVersion || '',
+      platform: item.platform || '',
+      online
+    };
+  });
+  installs.sort((a, b) => Number(b.online) - Number(a.online) || (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
+
   res.json({
     stats: {
       totalUsers: userList.length,
       onlineUsers,
       onlineGuests: guests.length,
       totalOnline: onlineUsers + guests.length,
+      totalInstalls: installs.length,
       premiumCount,
       bannedCount
     },
     users: userList,
-    guests
+    guests,
+    installs
   });
 });
 

@@ -4467,7 +4467,7 @@
   }
 
 
-  let admFilter = 'all';
+  let admFilter = 'installs';
   let admLastData = { stats: {}, users: [], guests: [] };
   let admRefreshTimer = null;
   let presenceAppVersion = '';
@@ -4511,18 +4511,19 @@
     return new Date(ts).toLocaleDateString('ru-RU');
   }
 
-  async function sendPresencePing() {
+  let firstPresenceSent = false;
+  async function sendPresencePing(forceLaunch = false) {
     try {
       if (!presenceAppVersion && electron?.app?.getVersion) {
         presenceAppVersion = await electron.app.getVersion().catch(() => '');
       }
       const platform = navigator.platform || '';
-      const payload = authToken
-        ? { appVersion: presenceAppVersion, platform }
-        : { guestId: getGuestPresenceId(), appVersion: presenceAppVersion, platform };
+      const id = getGuestPresenceId();
+      const isLaunch = forceLaunch || !firstPresenceSent;
+      firstPresenceSent = true;
       await apiFetch('/api/presence/ping', {
         method: 'POST',
-        body: JSON.stringify(payload)
+        body: JSON.stringify({ deviceId: id, guestId: id, appVersion: presenceAppVersion, platform, isLaunch })
       });
     } catch {}
     syncAdminButtonVisibility();
@@ -4536,13 +4537,59 @@
     setKpi('adm-kpi-online', stats.totalOnline);
     setKpi('adm-kpi-users', stats.totalUsers);
     setKpi('adm-kpi-guests', stats.onlineGuests);
-    setKpi('adm-kpi-prem', stats.premiumCount);
+    setKpi('adm-kpi-installs', stats.totalInstalls);
 
     const query = (byId('adm-search')?.value || '').trim().toLowerCase();
     list.replaceChildren();
 
+    const showInstalls = admFilter === 'installs';
     const showGuests = admFilter === 'guests' || admFilter === 'all' || admFilter === 'online';
-    const showUsers = admFilter !== 'guests';
+    const showUsers = admFilter !== 'guests' && admFilter !== 'installs';
+
+    if (showInstalls) {
+      let installs = Array.isArray(admLastData.installs) ? admLastData.installs : [];
+      if (query) {
+        installs = installs.filter((i) =>
+          String(i.label || '').toLowerCase().includes(query) ||
+          String(i.deviceId || '').toLowerCase().includes(query) ||
+          String(i.username || '').toLowerCase().includes(query)
+        );
+      }
+      for (const i of installs) {
+        const row = document.createElement('div');
+        row.className = 'admin-row';
+        const left = document.createElement('div');
+        left.className = 'admin-row-left';
+        const av = document.createElement('div');
+        av.className = 'admin-avatar';
+        av.textContent = String(i.label || 'F').slice(0, 1).toUpperCase();
+        const info = document.createElement('div');
+        const nameLine = document.createElement('div');
+        nameLine.className = 'admin-name';
+        const dot = document.createElement('span');
+        dot.className = 'admin-dot' + (i.online ? ' on' : '');
+        const txt = document.createElement('span');
+        txt.textContent = i.label;
+        const badge = document.createElement('span');
+        badge.className = 'admin-badge' + (i.online ? ' on' : '');
+        badge.textContent = i.online ? 'Онлайн' : 'Офлайн';
+        nameLine.append(dot, txt, badge);
+        const meta = document.createElement('div');
+        meta.className = 'admin-meta';
+        const parts = [
+          `Запусков: ${i.launchCount || 1}`,
+          `Последний: ${formatLastSeen(i.lastSeenAt)}`
+        ];
+        if (i.firstSeenAt) parts.push(`Первый: ${new Date(i.firstSeenAt).toLocaleDateString('ru-RU')}`);
+        if (i.appVersion) parts.push(`v${i.appVersion}`);
+        if (i.platform) parts.push(i.platform);
+        meta.textContent = parts.join(' · ');
+        info.append(nameLine, meta);
+        left.append(av, info);
+        row.append(left);
+        list.append(row);
+      }
+    }
 
     if (showUsers) {
       let rows = Array.isArray(admLastData.users) ? admLastData.users : [];
@@ -4703,9 +4750,10 @@
     }
   }
 
-  byId('open-admin-panel')?.addEventListener('click', () => {
+  byId('open-admin-panel')?.addEventListener('click', async () => {
     if (!isFaronAdmin()) return;
     openModal('admin-panel-modal');
+    await sendPresencePing();
     loadAdminOverview();
     if (admRefreshTimer) clearInterval(admRefreshTimer);
     admRefreshTimer = setInterval(() => {
