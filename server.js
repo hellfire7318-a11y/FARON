@@ -2879,9 +2879,10 @@ app.post('/api/presence/ping', optionalAuthUser, (req, res) => {
   const platform = String(req.body?.platform || '').trim().slice(0, 24);
   const deviceId = String(req.body?.deviceId || req.body?.guestId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
   const isLaunch = Boolean(req.body?.isLaunch);
-  if (req.user && req.user.id) {
+  const authedUser = req.faronUser || req.user;
+  if (authedUser && authedUser.id) {
     if (deviceId) presenceGuests.delete(deviceId);
-    const uid = String(req.user.id);
+    const uid = String(authedUser.id);
     const prev = presenceUsers.get(uid);
     const rec = {
       userId: uid,
@@ -2898,7 +2899,7 @@ app.post('/api/presence/ping', optionalAuthUser, (req, res) => {
       appVersion,
       platform,
       userId: uid,
-      username: target?.username || req.user.username || '',
+      username: target?.username || authedUser.username || '',
       isLaunch
     });
     res.json({ ok: true, kind: 'user' });
