@@ -123,7 +123,16 @@ const users = new Map((Array.isArray(storedData.users) ? storedData.users : [])
     boosting: false,
     aiLimit: Number.isInteger(user.aiLimit) && user.aiLimit >= 0 && user.aiLimit <= 500
       ? user.aiLimit
-      : null
+      : null,
+    cookies: Number.isInteger(user.cookies) && user.cookies >= 0 ? user.cookies : 0,
+    ownedDecorations: Array.isArray(user.ownedDecorations)
+      ? Array.from(new Set(user.ownedDecorations.filter((d) => typeof d === 'string')))
+      : [],
+    activeDecoration: typeof user.activeDecoration === 'string' ? user.activeDecoration : null,
+    adventClaimed: Array.isArray(user.adventClaimed)
+      ? Array.from(new Set(user.adventClaimed.filter((d) => Number.isInteger(d) && d >= 1 && d <= 31)))
+      : [],
+    questClaims: user.questClaims && typeof user.questClaims === 'object' ? user.questClaims : {}
   }]));
 const accessTokens = new Map((Array.isArray(storedData.sessions) ? storedData.sessions : [])
   .filter((entry) => Array.isArray(entry) && /^[a-f0-9]{64}$/i.test(entry[0]) &&
@@ -276,7 +285,12 @@ function findOrCreateUser(profile, provider) {
     premiumRole: false,
     supportRole: false,
     boosting: false,
-    aiLimit: null
+    aiLimit: null,
+    cookies: 0,
+    ownedDecorations: [],
+    activeDecoration: null,
+    adventClaimed: [],
+    questClaims: {}
   };
   user.username = profile.username || profile.displayName || user.username;
   user.avatar = profile.avatar
@@ -970,7 +984,10 @@ function publicUser(user) {
     role: getRole(user),
     aiLimit: getAiLimit(user),
     warnings: user.warnings.length,
-    mutedUntil: user.mutedUntil
+    mutedUntil: user.mutedUntil,
+    cookies: Number.isInteger(user.cookies) && user.cookies >= 0 ? user.cookies : 0,
+    ownedDecorations: Array.isArray(user.ownedDecorations) ? user.ownedDecorations : [],
+    activeDecoration: user.activeDecoration || null
   };
 }
 
@@ -1896,6 +1913,237 @@ app.post('/api/support', supportLimiter, supportUser, (req, res) => {
   res.status(201).json({ message: 'Сообщение отправлено. Ответ появится в этом чате.', ticket: nextTicket });
 });
 
+
+
+const EVENT_DECORATIONS = [
+  { id: 'frost', name: 'Морозная рамка', price: 180 },
+  { id: 'garland', name: 'Гирлянда', price: 180 },
+  { id: 'santa', name: 'Шапка Санты', price: 220 },
+  { id: 'crown', name: 'Золотая корона', price: 260 },
+  { id: 'aurora', name: 'Северное сияние', price: 240 },
+  { id: 'crystal', name: 'Снежинка-аура', price: 200 }
+];
+const EVENT_DECORATION_IDS = new Set(EVENT_DECORATIONS.map((d) => d.id));
+const EVENT_QUESTS = [
+  { id: 'daily_search', title: 'Сделай 3 веб-поиска', target: 3, reward: 15 },
+  { id: 'daily_images', title: 'Найди картинки / GIF 2 раза', target: 2, reward: 15 },
+  { id: 'daily_tabs', title: 'Открой 3 новые вкладки', target: 3, reward: 10 },
+  { id: 'daily_visit', title: 'Посети любой сайт', target: 1, reward: 10 },
+  { id: 'daily_timer', title: 'Укажи свою дату на таймере', target: 1, reward: 20 },
+  { id: 'daily_winter', title: 'Включи зимнюю тему или снег', target: 1, reward: 10 }
+];
+const EVENT_QUEST_MAP = new Map(EVENT_QUESTS.map((q) => [q.id, q]));
+const WHEEL_SEGMENTS = [
+  { id: 'prem25', label: 'Premium 25 дн.', weight: 1, type: 'premium', days: 25 },
+  { id: 'decor', label: 'Украшение', weight: 12, type: 'decoration' },
+  { id: 'c100', label: '+100 🍪', weight: 8, type: 'cookies', amount: 100 },
+  { id: 'c50', label: '+50 🍪', weight: 18, type: 'cookies', amount: 50 },
+  { id: 'c20', label: '+20 🍪', weight: 25, type: 'cookies', amount: 20 },
+  { id: 'c10', label: '+10 🍪', weight: 36, type: 'cookies', amount: 10 }
+];
+const ADVENT_REWARDS = Array.from({ length: 31 }, (_v, idx) => {
+  const day = idx + 1;
+  if (day === 7) return { day, cookies: 30, decoration: 'frost', premiumDays: 0, label: '30 🍪 + Морозная рамка' };
+  if (day === 14) return { day, cookies: 40, decoration: 'garland', premiumDays: 0, label: '40 🍪 + Гирлянда' };
+  if (day === 21) return { day, cookies: 50, decoration: 'santa', premiumDays: 0, label: '50 🍪 + Шапка Санты' };
+  if (day === 25) return { day, cookies: 60, decoration: null, premiumDays: 1, label: '60 🍪 + Premium 1 дн.' };
+  if (day === 31) return { day, cookies: 150, decoration: 'aurora', premiumDays: 3, label: '150 🍪 + Сияние + Premium 3 дн.' };
+  const cookies = 15 + ((day * 5) % 35);
+  return { day, cookies, decoration: null, premiumDays: 0, label: `${cookies} 🍪` };
+});
+
+function ensureUserEventFields(user) {
+  if (!Number.isInteger(user.cookies) || user.cookies < 0) user.cookies = 0;
+  if (!Array.isArray(user.ownedDecorations)) user.ownedDecorations = [];
+  if (typeof user.activeDecoration !== 'string' || !EVENT_DECORATION_IDS.has(user.activeDecoration)) {
+    user.activeDecoration = null;
+  }
+  if (!Array.isArray(user.adventClaimed)) user.adventClaimed = [];
+  if (!user.questClaims || typeof user.questClaims !== 'object') user.questClaims = {};
+}
+
+function grantTimedPremiumDays(user, days) {
+  const now = Date.now();
+  const currentUntil = user.premiumUntil ? Date.parse(user.premiumUntil) : 0;
+  const base = Number.isFinite(currentUntil) && currentUntil > now ? currentUntil : now;
+  user.premiumGrantedByAdmin = true;
+  user.premiumUntil = new Date(base + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function buildEventState(user) {
+  ensureUserEventFields(user);
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const claimedToday = Array.isArray(user.questClaims[todayKey]) ? user.questClaims[todayKey] : [];
+  const now = new Date();
+  const isDec = now.getMonth() === 11;
+  const unlockedDay = isDec ? now.getDate() : 31;
+  return {
+    cookies: user.cookies,
+    ownedDecorations: user.ownedDecorations,
+    activeDecoration: user.activeDecoration,
+    claimedToday,
+    adventClaimed: user.adventClaimed,
+    unlockedDay,
+    todayKey
+  };
+}
+
+app.get('/api/event/state', authUser, (req, res) => {
+  res.json({ event: buildEventState(req.faronUser), user: publicUser(req.faronUser) });
+});
+
+app.post('/api/event/quest/claim', authUser, (req, res) => {
+  const user = req.faronUser;
+  ensureUserEventFields(user);
+  const questId = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+  const quest = EVENT_QUEST_MAP.get(questId);
+  if (!quest) {
+    res.status(400).json({ error: 'Квест не найден.' });
+    return;
+  }
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const claimedToday = Array.isArray(user.questClaims[todayKey]) ? user.questClaims[todayKey] : [];
+  if (claimedToday.includes(questId)) {
+    res.status(400).json({ error: 'Награда за этот квест уже получена сегодня.' });
+    return;
+  }
+  claimedToday.push(questId);
+  user.questClaims = { [todayKey]: claimedToday };
+  user.cookies += quest.reward;
+  persistStore();
+  res.json({ reward: quest.reward, event: buildEventState(user), user: publicUser(user) });
+});
+
+app.post('/api/event/spin', authUser, (req, res) => {
+  const user = req.faronUser;
+  ensureUserEventFields(user);
+  if (user.cookies < 30) {
+    res.status(400).json({ error: 'Нужно 30 печений для вращения колеса.' });
+    return;
+  }
+  user.cookies -= 30;
+  const totalWeight = WHEEL_SEGMENTS.reduce((sum, s) => sum + s.weight, 0);
+  let roll = Math.random() * totalWeight;
+  let segmentIndex = WHEEL_SEGMENTS.length - 1;
+  for (let i = 0; i < WHEEL_SEGMENTS.length; i += 1) {
+    roll -= WHEEL_SEGMENTS[i].weight;
+    if (roll <= 0) {
+      segmentIndex = i;
+      break;
+    }
+  }
+  const seg = WHEEL_SEGMENTS[segmentIndex];
+  let message = '';
+  let grantedDecoration = null;
+  if (seg.type === 'premium') {
+    grantTimedPremiumDays(user, seg.days);
+    message = `ЛЕГЕНДАРНЫЙ ДРОП! FARON Premium на ${seg.days} дней!`;
+  } else if (seg.type === 'decoration') {
+    const locked = EVENT_DECORATIONS.filter((d) => !user.ownedDecorations.includes(d.id));
+    if (locked.length) {
+      const picked = locked[Math.floor(Math.random() * locked.length)];
+      user.ownedDecorations.push(picked.id);
+      if (!user.activeDecoration) user.activeDecoration = picked.id;
+      grantedDecoration = picked;
+      message = `Выпало украшение: «${picked.name}»!`;
+    } else {
+      user.cookies += 40;
+      message = 'Все украшения уже есть — компенсация +40 🍪!';
+    }
+  } else {
+    user.cookies += seg.amount;
+    message = `Выпало +${seg.amount} печений 🍪!`;
+  }
+  persistStore();
+  res.json({
+    segmentIndex,
+    reward: { id: seg.id, label: seg.label, type: seg.type, message, decoration: grantedDecoration },
+    event: buildEventState(user),
+    user: publicUser(user)
+  });
+});
+
+app.post('/api/event/buy-premium', authUser, (req, res) => {
+  const user = req.faronUser;
+  ensureUserEventFields(user);
+  if (user.cookies < 1000) {
+    res.status(400).json({ error: 'Нужно 1000 печений.' });
+    return;
+  }
+  user.cookies -= 1000;
+  grantTimedPremiumDays(user, 3);
+  persistStore();
+  res.json({ event: buildEventState(user), user: publicUser(user) });
+});
+
+app.post('/api/event/decorations/buy', authUser, (req, res) => {
+  const user = req.faronUser;
+  ensureUserEventFields(user);
+  const decorId = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+  const decor = EVENT_DECORATIONS.find((d) => d.id === decorId);
+  if (!decor) {
+    res.status(400).json({ error: 'Украшение не найдено.' });
+    return;
+  }
+  if (user.ownedDecorations.includes(decor.id)) {
+    res.status(400).json({ error: 'Это украшение уже куплено.' });
+    return;
+  }
+  if (user.cookies < decor.price) {
+    res.status(400).json({ error: `Нужно ${decor.price} печений.` });
+    return;
+  }
+  user.cookies -= decor.price;
+  user.ownedDecorations.push(decor.id);
+  user.activeDecoration = decor.id;
+  persistStore();
+  res.json({ decoration: decor, event: buildEventState(user), user: publicUser(user) });
+});
+
+app.post('/api/event/decorations/equip', authUser, (req, res) => {
+  const user = req.faronUser;
+  ensureUserEventFields(user);
+  const decorId = req.body?.id ? String(req.body.id).trim() : null;
+  if (decorId && !user.ownedDecorations.includes(decorId)) {
+    res.status(403).json({ error: 'Сначала получите это украшение.' });
+    return;
+  }
+  user.activeDecoration = decorId || null;
+  persistStore();
+  res.json({ event: buildEventState(user), user: publicUser(user) });
+});
+
+app.post('/api/event/advent/claim', authUser, (req, res) => {
+  const user = req.faronUser;
+  ensureUserEventFields(user);
+  const day = Number(req.body?.day);
+  if (!Number.isInteger(day) || day < 1 || day > 31) {
+    res.status(400).json({ error: 'Некорректный день календаря.' });
+    return;
+  }
+  const now = new Date();
+  const unlockedDay = now.getMonth() === 11 ? now.getDate() : 31;
+  if (day > unlockedDay) {
+    res.status(400).json({ error: 'Этот день ещё закрыт.' });
+    return;
+  }
+  if (user.adventClaimed.includes(day)) {
+    res.status(400).json({ error: 'Награда за этот день уже получена.' });
+    return;
+  }
+  const reward = ADVENT_REWARDS[day - 1];
+  user.adventClaimed.push(day);
+  user.cookies += reward.cookies;
+  if (reward.decoration && !user.ownedDecorations.includes(reward.decoration)) {
+    user.ownedDecorations.push(reward.decoration);
+    if (!user.activeDecoration) user.activeDecoration = reward.decoration;
+  }
+  if (reward.premiumDays > 0) {
+    grantTimedPremiumDays(user, reward.premiumDays);
+  }
+  persistStore();
+  res.json({ reward, event: buildEventState(user), user: publicUser(user) });
+});
 
 app.get('/api/premium/keys', authUser, adminOnly, (_req, res) => {
   res.json({ keys: premiumKeys.slice().reverse() });
